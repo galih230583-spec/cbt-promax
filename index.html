@@ -9,6 +9,7 @@
   <script src="https://unpkg.com/lucide@latest" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" crossorigin="anonymous"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js" crossorigin="anonymous"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" crossorigin="anonymous"></script>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
   <style>
     * {
@@ -2717,6 +2718,7 @@
     function renderQuestionsPage(container) {
       const scopedSubjects = getScopedSubjects();
       const selectedSub = scopedSubjects.find(s => s.id === state.selectedBankSubject) || null;
+      const defaultTargetSub = selectedSub || scopedSubjects[0] || null;
       const filteredQuestions = selectedSub
         ? state.questions.filter(q => q.subject_id === selectedSub.id).sort((a, b) => a.nomor - b.nomor)
         : [];
@@ -2725,24 +2727,22 @@
         <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
           <div>
             <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900">Bank Soal (5 Tipe Soal)</h1>
-            <p class="text-xs sm:text-sm text-slate-500">Klik kartu mata pelajaran sekali untuk membuka daftar soalnya, klik sekali lagi untuk menutup</p>
+            <p class="text-xs sm:text-sm text-slate-500">Pilih kartu mata pelajaran untuk melihat daftar soal, atau langsung tambah &amp; import soal menggunakan tombol di kanan</p>
           </div>
           <div class="flex flex-wrap gap-2">
             <button id="tpl-docx-btn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50">
               <i data-lucide="file-text" class="w-4 h-4 text-blue-600"></i>
               <span>Template Soal Word (.docx)</span>
             </button>
-            ${selectedSub ? `
-              <label class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 cursor-pointer">
-                <i data-lucide="upload" class="w-4 h-4"></i>
-                <span>Import Word (.docx)</span>
-                <input type="file" id="import-docx-file" accept=".docx" class="hidden" />
-              </label>
-              <button id="add-q-btn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-blue-700">
-                <i data-lucide="plus" class="w-4 h-4"></i>
-                <span>Tambah Soal</span>
-              </button>
-            ` : ''}
+            <label id="import-docx-label" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 cursor-pointer">
+              <i data-lucide="upload" class="w-4 h-4"></i>
+              <span>Import Word (.docx)</span>
+              <input type="file" id="import-docx-file" accept=".docx" class="hidden" />
+            </label>
+            <button id="add-q-btn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-blue-700">
+              <i data-lucide="plus" class="w-4 h-4"></i>
+              <span>Tambah Soal</span>
+            </button>
           </div>
         </div>
 
@@ -2820,6 +2820,50 @@
 
       document.getElementById('tpl-docx-btn').onclick = generateWordTemplateDocx;
 
+      document.getElementById('add-q-btn').onclick = () => {
+        if (scopedSubjects.length === 0) {
+          showToast('Buat Jadwal Ujian / Mata Pelajaran terlebih dahulu sebelum menambah soal.', 'warning');
+          return;
+        }
+        const targetId = selectedSub ? selectedSub.id : defaultTargetSub.id;
+        if (!state.selectedBankSubject) {
+          state.selectedBankSubject = targetId;
+        }
+        openQuestionModal(null, targetId);
+      };
+
+      document.getElementById('import-docx-file').onchange = async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        e.target.value = '';
+        if (scopedSubjects.length === 0) {
+          showToast('Buat Jadwal Ujian / Mata Pelajaran terlebih dahulu sebelum import soal.', 'warning');
+          return;
+        }
+        if (selectedSub) {
+          await handleImportWordDocx(file, selectedSub.id);
+        } else {
+          openModal('Pilih Mata Pelajaran Tujuan Import Word', `
+            <div class="space-y-3 text-sm">
+              <p class="text-xs text-slate-600">File terpilih: <strong>${esc(file.name)}</strong>. Pilih mata pelajaran tujuan penyimpanan soal:</p>
+              <select id="import-target-sub-select" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold">
+                ${scopedSubjects.map(s => `<option value="${s.id}">${esc(s.kode_mapel)} — ${esc(s.nama_mapel)} (${esc(s.kelas)})</option>`).join('')}
+              </select>
+              <div class="flex justify-end gap-2 pt-2">
+                <button type="button" onclick="document.getElementById('close-modal-btn').click()" class="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold">Batal</button>
+                <button type="button" id="confirm-import-docx-btn" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700">Import Sekarang</button>
+              </div>
+            </div>
+          `, 'max-w-md');
+          document.getElementById('confirm-import-docx-btn').onclick = async () => {
+            const chosenSubId = document.getElementById('import-target-sub-select').value;
+            closeModal();
+            state.selectedBankSubject = chosenSubId;
+            await handleImportWordDocx(file, chosenSubId);
+          };
+        }
+      };
+
       document.querySelectorAll('.select-bank-sub-btn').forEach(btn => {
         btn.onclick = () => {
           const nextId = (state.selectedBankSubject === btn.dataset.id) ? '' : btn.dataset.id;
@@ -2831,7 +2875,6 @@
       });
 
       if (selectedSub) {
-        document.getElementById('add-q-btn').onclick = () => openQuestionModal(null, selectedSub.id);
         document.querySelectorAll('.edit-q-btn').forEach(b => b.onclick = () => openQuestionModal(state.questions.find(x => x.id === b.dataset.id), selectedSub.id));
         document.querySelectorAll('.del-q-btn').forEach(b => b.onclick = () => deleteQuestionsByIds([b.dataset.id]));
 
@@ -2852,95 +2895,212 @@
           if (filteredQuestions.length === 0) return;
           showConfirmModal('Hapus Semua Soal Mapel', `Hapus seluruh ${filteredQuestions.length} soal pada ${selectedSub.nama_mapel}?`, () => deleteQuestionsByIds(filteredQuestions.map(q => q.id)));
         };
-
-        document.getElementById('import-docx-file').onchange = async (e) => {
-          const file = e.target.files[0];
-          if (!file) return;
-          await handleImportWordDocx(file, selectedSub.id);
-        };
       }
     }
 
     function openQuestionModal(q, defaultSubjectId) {
-      const subId = q?.subject_id || defaultSubjectId || state.subjects[0]?.id || '';
-      const nextNomor = q?.nomor || (state.questions.filter(x => x.subject_id === subId).length + 1);
+      const scopedSubs = getScopedSubjects();
+      let subId = q?.subject_id || defaultSubjectId || state.selectedBankSubject || scopedSubs[0]?.id || state.subjects[0]?.id || '';
+      const getNextNomorForSub = (targetSubId) => {
+        const nums = state.questions.filter(x => x.subject_id === targetSubId).map(x => Number(x.nomor) || 0);
+        return nums.length > 0 ? Math.max(...nums) + 1 : 1;
+      };
+      const nextNomor = q?.nomor || getNextNomorForSub(subId);
       let currentTipe = q?.tipe_soal || 'PG';
       let currentImageBase64 = q?.gambar || '';
 
-      const tipeCards = [
-        { id: 'PG', label: 'Pilihan Ganda', desc: '1 Jawaban Benar', icon: 'check-circle-2' },
-        { id: 'PGK', label: 'PG Kompleks', desc: 'Multi Jawaban', icon: 'check-square' },
-        { id: 'BS', label: 'Benar / Salah', desc: 'Tabel Pernyataan', icon: 'toggle-left' },
-        { id: 'MENJODOHKAN', label: 'Menjodohkan', desc: 'Pasangan Kiri-Kanan', icon: 'git-compare' },
-        { id: 'URAIAN', label: 'Uraian / Esai', desc: 'Jawaban Terbuka', icon: 'align-left' }
-      ];
-
-      openModal(q ? 'Edit Butir Soal & Kunci Jawaban' : 'Buat Butir Soal Baru', `
-        <form id="q-modal-form" class="space-y-4 text-sm">
+      openModal(q ? 'Edit Butir Soal' : 'Tambah Butir Soal Baru', `
+        <form id="question-modal-form" class="space-y-3.5 text-sm">
           <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1.5">Pilih Tipe Soal</label>
-            <div class="grid grid-cols-2 sm:grid-cols-5 gap-2" id="q-tipe-selector">
-              ${tipeCards.map(tc => `
-                <button type="button" data-tipe="${tc.id}" class="q-tipe-card p-2.5 rounded-xl border text-left transition ${
-                  currentTipe === tc.id
-                    ? 'bg-slate-900 text-white border-slate-900 shadow-md'
-                    : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-800'
-                }">
-                  <div class="flex items-center justify-between mb-1">
-                    <i data-lucide="${tc.icon}" class="w-4 h-4 ${currentTipe === tc.id ? 'text-amber-300' : 'text-blue-600'}"></i>
-                    <span class="text-[10px] font-extrabold opacity-75">${tc.id}</span>
-                  </div>
-                  <p class="text-[11px] font-extrabold leading-tight">${tc.label}</p>
-                  <p class="text-[9px] ${currentTipe === tc.id ? 'text-slate-300' : 'text-slate-400'} mt-0.5">${tc.desc}</p>
-                </button>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Mata Pelajaran</label>
+            <select id="q-subject-select" class="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold">
+              ${(scopedSubs.length > 0 ? scopedSubs : state.subjects).map(s => `
+                <option value="${s.id}" ${s.id === subId ? 'selected' : ''}>${esc(s.kode_mapel)} — ${esc(s.nama_mapel)} (${esc(s.kelas)})</option>
               `).join('')}
-            </div>
-            <input type="hidden" id="q-tipe" value="${currentTipe}" />
+            </select>
           </div>
-
-          <div class="grid grid-cols-2 gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">Nomor Urut Soal</label>
-              <input type="number" id="q-nomor" required min="1" value="${nextNomor}" class="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold" />
+              <label class="block text-xs font-bold text-slate-700 mb-1">Nomor Urut</label>
+              <input type="number" id="q-nomor" required min="1" value="${nextNomor}" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
             </div>
             <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">Bobot Skor Maksimal</label>
-              <input type="number" id="q-bobot" required min="1" max="100" value="${q?.bobot || 20}" class="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold" />
+              <label class="block text-xs font-bold text-slate-700 mb-1">Tipe Soal</label>
+              <select id="q-tipe" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold">
+                <option value="PG" ${currentTipe === 'PG' ? 'selected' : ''}>Pilihan Ganda (PG)</option>
+                <option value="PGK" ${currentTipe === 'PGK' ? 'selected' : ''}>PG Kompleks (PGK)</option>
+                <option value="BS" ${currentTipe === 'BS' ? 'selected' : ''}>Benar / Salah (BS)</option>
+                <option value="MENJODOHKAN" ${currentTipe === 'MENJODOHKAN' ? 'selected' : ''}>Menjodohkan</option>
+                <option value="URAIAN" ${currentTipe === 'URAIAN' ? 'selected' : ''}>Uraian / Esai</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Bobot Nilai</label>
+              <input type="number" id="q-bobot" required min="1" max="100" value="${q?.bobot || 20}" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
             </div>
           </div>
 
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div class="md:col-span-2">
-              <label class="block text-xs font-bold text-slate-700 mb-1">Teks Pertanyaan / Stimulus</label>
-              <textarea id="q-pertanyaan" rows="4" required placeholder="Tuliskan pertanyaan soal di sini..." class="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm">${esc(q?.pertanyaan || '')}</textarea>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Pertanyaan / Stimulus Soal</label>
+            <textarea id="q-pertanyaan" rows="3" required placeholder="Tuliskan pertanyaan soal di sini..." class="w-full px-3.5 py-2 rounded-xl border border-slate-200">${esc(q?.pertanyaan || '')}</textarea>
+          </div>
+
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Gambar Pendukung Soal (Opsional)</label>
+              <input type="file" id="q-gambar-file" accept="image/*" class="text-xs" />
             </div>
-            <div class="p-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 flex flex-col justify-between">
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Gambar Soal (Opsional)</label>
-                <p class="text-[10px] text-slate-400 mb-2">Otomatis dikecilkan (&lt;60KB) agar ringan untuk 250 siswa.</p>
-                <input type="file" id="q-img-input" accept="image/*" class="text-[11px] w-full" />
-              </div>
-              <div id="q-img-preview-box" class="mt-2">
-                ${currentImageBase64 ? `
-                  <div class="relative inline-block">
-                    <img src="${currentImageBase64}" class="max-h-24 rounded-lg border border-slate-200 bg-white" />
-                    <button type="button" id="remove-q-img-btn" class="mt-1 text-[10px] font-bold text-rose-600 hover:underline block">Hapus Gambar</button>
-                  </div>
-                ` : `<span class="text-[10px] text-slate-400 italic">Tidak ada gambar</span>`}
-              </div>
+            <div id="q-gambar-preview-wrap" class="flex items-center gap-2">
+              ${currentImageBase64 ? `
+                <img src="${currentImageBase64}" class="h-14 w-14 object-contain rounded-lg border border-slate-200 bg-white" />
+                <button type="button" id="q-remove-img-btn" class="text-xs font-bold text-rose-600 hover:underline">Hapus</button>
+              ` : `<span class="text-[11px] text-slate-400">Tidak ada gambar</span>`}
             </div>
           </div>
 
-          <div id="q-dynamic-fields" class="space-y-3 p-4 rounded-2xl bg-slate-50 border border-slate-200"></div>
+          <div id="q-dynamic-options-area" class="space-y-3"></div>
 
-          <div class="pt-2 flex justify-end gap-2">
+          <div class="pt-3 flex justify-end gap-2 border-t border-slate-100">
             <button type="button" onclick="document.getElementById('close-modal-btn').click()" class="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold">Batal</button>
-            <button type="submit" class="px-5 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-blue-700 shadow-md">Simpan Soal &amp; Kunci</button>
+            <button type="submit" class="px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-blue-700">Simpan Soal</button>
           </div>
         </form>
-      `, 'max-w-3xl');
+      `, 'max-w-2xl');
 
-      document.getElementById('q-img-input').onchange = (e) => {
+      const renderDynamicOptionFields = (tipe) => {
+        const area = document.getElementById('q-dynamic-options-area');
+        if (!area) return;
+
+        if (tipe === 'PG' || tipe === 'PGK') {
+          const opsi = q?.opsi_data || { A: '', B: '', C: '', D: '' };
+          const kunciPG = q?.kunci_jawaban?.jawaban || 'A';
+          const kunciPGK = Array.isArray(q?.kunci_jawaban?.jawaban) ? q.kunci_jawaban.jawaban : ['A'];
+
+          area.innerHTML = `
+            <div class="space-y-2">
+              <label class="block text-xs font-bold text-slate-700">Pilihan Jawaban &amp; Kunci (${tipe === 'PG' ? 'Pilih 1 Kunci' : 'Centang >1 Kunci'})</label>
+              ${['A', 'B', 'C', 'D'].map(huruf => `
+                <div class="flex items-center gap-2">
+                  ${tipe === 'PG'
+                    ? `<input type="radio" name="q-kunci-pg" value="${huruf}" ${kunciPG === huruf ? 'checked' : ''} class="w-4 h-4" />`
+                    : `<input type="checkbox" class="q-kunci-pgk w-4 h-4 rounded" value="${huruf}" ${kunciPGK.includes(huruf) ? 'checked' : ''} />`
+                  }
+                  <span class="w-6 font-extrabold text-xs text-slate-700">${huruf}.</span>
+                  <input type="text" id="q-opsi-${huruf}" required placeholder="Teks opsi ${huruf}" value="${esc(opsi[huruf] || '')}" class="flex-1 px-3 py-1.5 rounded-xl border border-slate-200 text-xs" />
+                </div>
+              `).join('')}
+            </div>
+          `;
+        } else if (tipe === 'BS') {
+          const pernyataanList = Array.isArray(q?.opsi_data?.pernyataan) && q.opsi_data.pernyataan.length > 0
+            ? q.opsi_data.pernyataan
+            : ['', ''];
+          const kunciArr = Array.isArray(q?.kunci_jawaban?.jawaban) ? q.kunci_jawaban.jawaban : ['Benar', 'Salah'];
+
+          area.innerHTML = `
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <label class="block text-xs font-bold text-slate-700">Daftar Pernyataan &amp; Kunci Benar/Salah</label>
+                <button type="button" id="add-bs-row-btn" class="text-xs font-bold text-blue-600 hover:underline">+ Tambah Baris</button>
+              </div>
+              <div id="bs-rows-container" class="space-y-2">
+                ${pernyataanList.map((stmt, idx) => `
+                  <div class="flex items-center gap-2 bs-item-row">
+                    <input type="text" class="bs-stmt-input flex-1 px-3 py-1.5 rounded-xl border border-slate-200 text-xs" placeholder="Pernyataan ke-${idx + 1}" value="${esc(stmt)}" required />
+                    <select class="bs-key-select px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-bold bg-white">
+                      <option value="Benar" ${(kunciArr[idx] || 'Benar') === 'Benar' ? 'selected' : ''}>Benar</option>
+                      <option value="Salah" ${kunciArr[idx] === 'Salah' ? 'selected' : ''}>Salah</option>
+                    </select>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          `;
+          document.getElementById('add-bs-row-btn').onclick = () => {
+            const c = document.getElementById('bs-rows-container');
+            const idx = c.children.length;
+            const row = document.createElement('div');
+            row.className = 'flex items-center gap-2 bs-item-row';
+            row.innerHTML = `
+              <input type="text" class="bs-stmt-input flex-1 px-3 py-1.5 rounded-xl border border-slate-200 text-xs" placeholder="Pernyataan ke-${idx + 1}" required />
+              <select class="bs-key-select px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-bold bg-white">
+                <option value="Benar">Benar</option>
+                <option value="Salah">Salah</option>
+              </select>
+            `;
+            c.appendChild(row);
+          };
+        } else if (tipe === 'MENJODOHKAN') {
+          const kiriArr = Array.isArray(q?.opsi_data?.kiri) && q.opsi_data.kiri.length > 0 ? q.opsi_data.kiri : ['', ''];
+          const kananArr = Array.isArray(q?.opsi_data?.kanan) && q.opsi_data.kanan.length > 0 ? q.opsi_data.kanan : ['', ''];
+
+          area.innerHTML = `
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <label class="block text-xs font-bold text-slate-700">Pasangan Premis (Kiri) &amp; Jawaban Benarnya (Kanan)</label>
+                <button type="button" id="add-jodoh-row-btn" class="text-xs font-bold text-blue-600 hover:underline">+ Tambah Pasangan</button>
+              </div>
+              <div id="jodoh-rows-container" class="space-y-2">
+                ${kiriArr.map((kText, idx) => `
+                  <div class="grid grid-cols-2 gap-2 jodoh-item-row">
+                    <input type="text" class="jodoh-kiri-input px-3 py-1.5 rounded-xl border border-slate-200 text-xs" placeholder="Premis Kiri #${idx + 1}" value="${esc(kText)}" required />
+                    <input type="text" class="jodoh-kanan-input px-3 py-1.5 rounded-xl border border-slate-200 text-xs" placeholder="Pasangan Benar #${idx + 1}" value="${esc(kananArr[idx] || '')}" required />
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          `;
+          document.getElementById('add-jodoh-row-btn').onclick = () => {
+            const c = document.getElementById('jodoh-rows-container');
+            const idx = c.children.length;
+            const row = document.createElement('div');
+            row.className = 'grid grid-cols-2 gap-2 jodoh-item-row';
+            row.innerHTML = `
+              <input type="text" class="jodoh-kiri-input px-3 py-1.5 rounded-xl border border-slate-200 text-xs" placeholder="Premis Kiri #${idx + 1}" required />
+              <input type="text" class="jodoh-kanan-input px-3 py-1.5 rounded-xl border border-slate-200 text-xs" placeholder="Pasangan Benar #${idx + 1}" required />
+            `;
+            c.appendChild(row);
+          };
+        } else {
+          area.innerHTML = `
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Pedoman Penskoran / Kunci Jawaban Uraian</label>
+              <textarea id="q-kunci-uraian" rows="3" placeholder="Tuliskan rubrik atau kunci jawaban uraian sebagai panduan koreksi guru..." class="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs">${esc(q?.kunci_jawaban?.pedoman || '')}</textarea>
+            </div>
+          `;
+        }
+      };
+
+      renderDynamicOptionFields(currentTipe);
+
+      const qSubSelect = document.getElementById('q-subject-select');
+      if (qSubSelect) {
+        qSubSelect.onchange = (e) => {
+          subId = e.target.value;
+          state.selectedBankSubject = subId;
+          if (!q) {
+            document.getElementById('q-nomor').value = getNextNomorForSub(subId);
+          }
+        };
+      }
+
+      document.getElementById('q-tipe').onchange = (e) => {
+        currentTipe = e.target.value;
+        renderDynamicOptionFields(currentTipe);
+      };
+
+      const bindRemoveImageBtn = () => {
+        const rmBtn = document.getElementById('q-remove-img-btn');
+        if (rmBtn) {
+          rmBtn.onclick = () => {
+            currentImageBase64 = '';
+            document.getElementById('q-gambar-preview-wrap').innerHTML = `<span class="text-[11px] text-slate-400">Tidak ada gambar</span>`;
+          };
+        }
+      };
+      bindRemoveImageBtn();
+
+      document.getElementById('q-gambar-file').onchange = (e) => {
         const file = e.target.files[0];
         if (!file) return;
         const reader = new FileReader();
@@ -2948,154 +3108,24 @@
           const img = new Image();
           img.onload = () => {
             const canvas = document.createElement('canvas');
-            const maxW = 480;
+            const maxW = 640;
             const scale = Math.min(1, maxW / img.width);
             canvas.width = Math.round(img.width * scale);
             canvas.height = Math.round(img.height * scale);
             canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-            currentImageBase64 = canvas.toDataURL('image/jpeg', 0.72);
-            const box = document.getElementById('q-img-preview-box');
-            box.innerHTML = `
-              <img src="${currentImageBase64}" class="max-h-24 rounded-lg border border-slate-200 bg-white" />
-              <button type="button" id="remove-q-img-btn" class="mt-1 text-[10px] font-bold text-rose-600 hover:underline block">Hapus Gambar</button>
+            currentImageBase64 = canvas.toDataURL('image/jpeg', 0.82);
+            document.getElementById('q-gambar-preview-wrap').innerHTML = `
+              <img src="${currentImageBase64}" class="h-14 w-14 object-contain rounded-lg border border-slate-200 bg-white" />
+              <button type="button" id="q-remove-img-btn" class="text-xs font-bold text-rose-600 hover:underline">Hapus</button>
             `;
-            document.getElementById('remove-q-img-btn').onclick = () => {
-              currentImageBase64 = '';
-              box.innerHTML = `<span class="text-[10px] text-slate-400 italic">Tidak ada gambar</span>`;
-            };
+            bindRemoveImageBtn();
           };
           img.src = ev.target.result;
         };
         reader.readAsDataURL(file);
       };
 
-      const existingRemoveBtn = document.getElementById('remove-q-img-btn');
-      if (existingRemoveBtn) {
-        existingRemoveBtn.onclick = () => {
-          currentImageBase64 = '';
-          document.getElementById('q-img-preview-box').innerHTML = `<span class="text-[10px] text-slate-400 italic">Tidak ada gambar</span>`;
-        };
-      }
-
-      const renderDynamicFields = (selectedType) => {
-        const box = document.getElementById('q-dynamic-fields');
-        if (selectedType === 'PG') {
-          const ops = q?.opsi_data || {};
-          const kunci = Array.isArray(q?.kunci_jawaban?.jawaban)
-            ? (q.kunci_jawaban.jawaban[0] || 'A')
-            : (q?.kunci_jawaban?.jawaban || 'A');
-          box.innerHTML = `
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-extrabold text-slate-800">Opsi Jawaban &amp; Klik Radio untuk Kunci Benar</span>
-              <span class="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">1 Kunci Benar</span>
-            </div>
-            <div class="space-y-2">
-              ${['A', 'B', 'C', 'D'].map(opt => `
-                <div class="flex items-center gap-2.5 bg-white p-2 rounded-xl border border-slate-200">
-                  <input type="radio" name="pg-correct-radio" value="${opt}" ${kunci === opt ? 'checked' : ''} class="w-4 h-4 accent-emerald-600 cursor-pointer" title="Tandai ${opt} sebagai Kunci Benar" />
-                  <span class="w-6 h-6 rounded-lg bg-slate-900 text-white text-xs font-extrabold flex items-center justify-center shrink-0">${opt}</span>
-                  <input type="text" id="op-${opt.toLowerCase()}" placeholder="Teks pilihan ${opt}..." value="${esc(ops[opt] || '')}" class="flex-1 px-2.5 py-1 text-xs focus:outline-none" />
-                </div>
-              `).join('')}
-            </div>
-          `;
-        } else if (selectedType === 'PGK') {
-          const ops = q?.opsi_data || {};
-          const kunciSet = new Set(Array.isArray(q?.kunci_jawaban?.jawaban) ? q.kunci_jawaban.jawaban : ['A', 'B']);
-          box.innerHTML = `
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-extrabold text-slate-800">Opsi Jawaban &amp; Centang Semua Kunci Benar</span>
-              <span class="text-[11px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded">Multi Jawaban Benar</span>
-            </div>
-            <div class="space-y-2">
-              ${['A', 'B', 'C', 'D'].map(opt => `
-                <div class="flex items-center gap-2.5 bg-white p-2 rounded-xl border border-slate-200">
-                  <input type="checkbox" class="pgk-correct-check w-4 h-4 accent-blue-600 cursor-pointer" value="${opt}" ${kunciSet.has(opt) ? 'checked' : ''} />
-                  <span class="w-6 h-6 rounded-lg bg-blue-700 text-white text-xs font-extrabold flex items-center justify-center shrink-0">${opt}</span>
-                  <input type="text" id="op-${opt.toLowerCase()}" placeholder="Teks pilihan ${opt}..." value="${esc(ops[opt] || '')}" class="flex-1 px-2.5 py-1 text-xs focus:outline-none" />
-                </div>
-              `).join('')}
-            </div>
-          `;
-        } else if (selectedType === 'BS') {
-          const pernyataans = q?.opsi_data?.pernyataan || ['Pernyataan pertama...', 'Pernyataan kedua...'];
-          const jawabs = q?.kunci_jawaban?.jawaban || ['Benar', 'Salah'];
-          box.innerHTML = `
-            <span class="text-xs font-extrabold text-slate-800 block">Daftar Pernyataan &amp; Kunci Benar/Salah</span>
-            <div id="bs-rows-container" class="space-y-2">
-              ${pernyataans.map((pText, idx) => `
-                <div class="bs-item-row flex flex-col sm:flex-row gap-2 bg-white p-2.5 rounded-xl border border-slate-200">
-                  <input type="text" class="bs-text-input flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs" value="${esc(pText)}" placeholder="Tulis pernyataan..." />
-                  <select class="bs-key-select px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-bold bg-slate-50">
-                    <option value="Benar" ${jawabs[idx] === 'Benar' ? 'selected' : ''}>Kunci: Benar</option>
-                    <option value="Salah" ${jawabs[idx] === 'Salah' ? 'selected' : ''}>Kunci: Salah</option>
-                  </select>
-                </div>
-              `).join('')}
-            </div>
-            <button type="button" id="add-bs-row-btn" class="text-xs font-bold text-blue-600 hover:underline">+ Tambah Baris Pernyataan</button>
-          `;
-          document.getElementById('add-bs-row-btn').onclick = () => {
-            const row = document.createElement('div');
-            row.className = 'bs-item-row flex flex-col sm:flex-row gap-2 bg-white p-2.5 rounded-xl border border-slate-200';
-            row.innerHTML = `
-              <input type="text" class="bs-text-input flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs" placeholder="Tulis pernyataan baru..." />
-              <select class="bs-key-select px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-bold bg-slate-50">
-                <option value="Benar">Kunci: Benar</option>
-                <option value="Salah">Kunci: Salah</option>
-              </select>
-            `;
-            document.getElementById('bs-rows-container').appendChild(row);
-          };
-        } else if (selectedType === 'MENJODOHKAN') {
-          const kiri = q?.opsi_data?.kiri || ['Premis Kiri 1', 'Premis Kiri 2'];
-          const kanan = q?.opsi_data?.kanan || ['Pasangan Benar 1', 'Pasangan Benar 2'];
-          box.innerHTML = `
-            <span class="text-xs font-extrabold text-slate-800 block">Pasangan Premis Kiri &amp; Kunci Jawaban Kanan</span>
-            <div id="jodoh-rows-container" class="space-y-2">
-              ${kiri.map((kText, idx) => `
-                <div class="jodoh-item-row grid grid-cols-1 sm:grid-cols-2 gap-2 bg-white p-2.5 rounded-xl border border-slate-200">
-                  <input type="text" class="jodoh-kiri-input px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs" value="${esc(kText)}" placeholder="Premis Kiri..." />
-                  <input type="text" class="jodoh-kanan-input px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50/40 text-xs font-semibold" value="${esc(kanan[idx] || '')}" placeholder="Pasangan Kunci Kanan..." />
-                </div>
-              `).join('')}
-            </div>
-            <button type="button" id="add-jodoh-row-btn" class="text-xs font-bold text-blue-600 hover:underline">+ Tambah Pasangan</button>
-          `;
-          document.getElementById('add-jodoh-row-btn').onclick = () => {
-            const row = document.createElement('div');
-            row.className = 'jodoh-item-row grid grid-cols-1 sm:grid-cols-2 gap-2 bg-white p-2.5 rounded-xl border border-slate-200';
-            row.innerHTML = `
-              <input type="text" class="jodoh-kiri-input px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs" placeholder="Premis Kiri..." />
-              <input type="text" class="jodoh-kanan-input px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50/40 text-xs font-semibold" placeholder="Pasangan Kunci Kanan..." />
-            `;
-            document.getElementById('jodoh-rows-container').appendChild(row);
-          };
-        } else {
-          box.innerHTML = `
-            <label class="block text-xs font-extrabold text-slate-800">Pedoman Penskoran / Kunci Jawaban Uraian</label>
-            <textarea id="uraian-pedoman" rows="3" placeholder="Tuliskan poin-poin kunci jawaban sebagai acuan koreksi guru..." class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs">${esc(q?.kunci_jawaban?.pedoman || '')}</textarea>
-          `;
-        }
-      };
-
-      renderDynamicFields(currentTipe);
-
-      document.querySelectorAll('.q-tipe-card').forEach(card => {
-        card.onclick = () => {
-          currentTipe = card.dataset.tipe;
-          document.getElementById('q-tipe').value = currentTipe;
-          document.querySelectorAll('.q-tipe-card').forEach(c => {
-            const active = c.dataset.tipe === currentTipe;
-            c.className = `q-tipe-card p-2.5 rounded-xl border text-left transition ${
-              active ? 'bg-slate-900 text-white border-slate-900 shadow-md' : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-800'
-            }`;
-          });
-          renderDynamicFields(currentTipe);
-        };
-      });
-
-      document.getElementById('q-modal-form').onsubmit = async (e) => {
+      document.getElementById('question-modal-form').onsubmit = async (e) => {
         e.preventDefault();
         const t = document.getElementById('q-tipe').value;
         let opsi_data = {};
@@ -3103,58 +3133,43 @@
 
         if (t === 'PG') {
           opsi_data = {
-            A: document.getElementById('op-a').value.trim(),
-            B: document.getElementById('op-b').value.trim(),
-            C: document.getElementById('op-c').value.trim(),
-            D: document.getElementById('op-d').value.trim()
+            A: document.getElementById('q-opsi-A').value.trim(),
+            B: document.getElementById('q-opsi-B').value.trim(),
+            C: document.getElementById('q-opsi-C').value.trim(),
+            D: document.getElementById('q-opsi-D').value.trim()
           };
-          const checkedRadio = document.querySelector('input[name="pg-correct-radio"]:checked');
-          kunci_jawaban = { jawaban: checkedRadio ? checkedRadio.value : 'A' };
+          const selectedRadio = document.querySelector('input[name="q-kunci-pg"]:checked');
+          kunci_jawaban = { jawaban: selectedRadio ? selectedRadio.value : 'A' };
         } else if (t === 'PGK') {
           opsi_data = {
-            A: document.getElementById('op-a').value.trim(),
-            B: document.getElementById('op-b').value.trim(),
-            C: document.getElementById('op-c').value.trim(),
-            D: document.getElementById('op-d').value.trim()
+            A: document.getElementById('q-opsi-A').value.trim(),
+            B: document.getElementById('q-opsi-B').value.trim(),
+            C: document.getElementById('q-opsi-C').value.trim(),
+            D: document.getElementById('q-opsi-D').value.trim()
           };
-          const chosen = Array.from(document.querySelectorAll('.pgk-correct-check:checked')).map(c => c.value);
-          if (chosen.length === 0) {
-            showToast('Centang minimal 1 kunci jawaban benar untuk PG Kompleks.', 'warning');
+          const checkedBoxes = Array.from(document.querySelectorAll('.q-kunci-pgk:checked')).map(c => c.value);
+          if (checkedBoxes.length === 0) {
+            showToast('Centang minimal 1 kunci jawaban untuk PG Kompleks.', 'warning');
             return;
           }
-          kunci_jawaban = { jawaban: chosen };
+          kunci_jawaban = { jawaban: checkedBoxes };
         } else if (t === 'BS') {
-          const rows = Array.from(document.querySelectorAll('.bs-item-row'));
-          const pList = [];
-          const kList = [];
-          rows.forEach(r => {
-            const txt = r.querySelector('.bs-text-input').value.trim();
-            const key = r.querySelector('.bs-key-select').value;
-            if (txt) {
-              pList.push(txt);
-              kList.push(key);
-            }
-          });
-          opsi_data = { pernyataan: pList };
-          kunci_jawaban = { jawaban: kList };
+          const stmtInputs = Array.from(document.querySelectorAll('.bs-stmt-input')).map(el => el.value.trim());
+          const keySelects = Array.from(document.querySelectorAll('.bs-key-select')).map(el => el.value);
+          opsi_data = { pernyataan: stmtInputs };
+          kunci_jawaban = { jawaban: keySelects };
         } else if (t === 'MENJODOHKAN') {
-          const rows = Array.from(document.querySelectorAll('.jodoh-item-row'));
-          const kiriList = [];
-          const kananList = [];
-          rows.forEach(r => {
-            const k1 = r.querySelector('.jodoh-kiri-input').value.trim();
-            const k2 = r.querySelector('.jodoh-kanan-input').value.trim();
-            if (k1 && k2) {
-              kiriList.push(k1);
-              kananList.push(k2);
-            }
-          });
+          const kiriInputs = Array.from(document.querySelectorAll('.jodoh-kiri-input')).map(el => el.value.trim());
+          const kananInputs = Array.from(document.querySelectorAll('.jodoh-kanan-input')).map(el => el.value.trim());
           const pasangan = {};
-          kiriList.forEach((_, idx) => { pasangan[String(idx)] = kananList[idx] || ''; });
-          opsi_data = { kiri: kiriList, kanan: kananList };
+          kiriInputs.forEach((_, idx) => {
+            pasangan[String(idx)] = kananInputs[idx] || '';
+          });
+          opsi_data = { kiri: kiriInputs, kanan: shuffleArray(kananInputs) };
           kunci_jawaban = { pasangan };
         } else {
-          kunci_jawaban = { pedoman: document.getElementById('uraian-pedoman').value.trim() };
+          opsi_data = {};
+          kunci_jawaban = { pedoman: document.getElementById('q-kunci-uraian').value.trim() };
         }
 
         const payload = {
@@ -3167,6 +3182,11 @@
           kunci_jawaban,
           bobot: Number(document.getElementById('q-bobot').value)
         };
+
+        if (!payload.subject_id) {
+          showToast('Pilih mata pelajaran terlebih dahulu sebelum menambah soal.', 'warning');
+          return;
+        }
 
         try {
           if (IS_PREVIEW) {
@@ -3181,7 +3201,13 @@
               const { error } = await supabase.from('questions').update(payload).eq('id', q.id);
               if (error) throw error;
             } else {
-              const { error } = await supabase.from('questions').insert([payload]);
+              let { error } = await supabase.from('questions').insert([payload]);
+              // Fallback jika tabel questions di database belum memiliki kolom 'gambar'
+              if (error && /gambar/i.test(error.message || '')) {
+                const { gambar, ...payloadWithoutImg } = payload;
+                const retry = await supabase.from('questions').insert([payloadWithoutImg]);
+                error = retry.error;
+              }
               if (error) throw error;
             }
           }
@@ -3212,52 +3238,105 @@
       }
     }
 
-    function generateWordTemplateDocx() {
-      const htmlContent = `
-        <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
-        <head><meta charset='utf-8'><title>Template Soal CBT Promax</title></head>
-        <body style="font-family: Arial, sans-serif; font-size: 11pt;">
-          <h2>TEMPLATE IMPORT SOAL CBT PROMAX — SMP NEGERI 6 MUARA KAMAN</h2>
-          <p>Gunakan format blok berikut untuk setiap nomor soal (mendukung PG, PGK, BS, MENJODOHKAN, URAIAN):</p>
-          <hr/>
-          <p>[NO: 1] [TIPE: PG] [BOBOT: 20]<br/>
-          PERTANYAAN: Ibu kota Provinsi Kalimantan Timur adalah...<br/>
-          A. Balikpapan<br/>
-          B. Samarinda<br/>
-          C. Tenggarong<br/>
-          D. Bontang<br/>
-          KUNCI: B</p>
-          <hr/>
-          <p>[NO: 2] [TIPE: PGK] [BOBOT: 20]<br/>
-          PERTANYAAN: Pilih dua bilangan prima di bawah ini!<br/>
-          A. 2<br/>
-          B. 4<br/>
-          C. 7<br/>
-          D. 9<br/>
-          KUNCI: A,C</p>
-          <hr/>
-          <p>[NO: 3] [TIPE: BS] [BOBOT: 20]<br/>
-          PERTANYAAN: Tentukan Benar atau Salah pernyataan berikut:<br/>
-          PERNYATAAN: Air mendidih pada suhu 100 derajat Celcius | Matahari terbit dari arah barat<br/>
-          KUNCI: Benar,Salah</p>
-          <hr/>
-          <p>[NO: 4] [TIPE: MENJODOHKAN] [BOBOT: 20]<br/>
-          PERTANYAAN: Jodohkan negara dengan ibu kotanya!<br/>
-          KIRI: Indonesia | Jepang<br/>
-          KANAN: Jakarta | Tokyo<br/>
-          KUNCI: 0=Jakarta,1=Tokyo</p>
-          <hr/>
-          <p>[NO: 5] [TIPE: URAIAN] [BOBOT: 20]<br/>
-          PERTANYAAN: Jelaskan proses terjadinya fotosintesis pada tumbuhan hijau!<br/>
-          KUNCI: Proses pembentukan glukosa dan oksigen dari CO2 dan air dengan bantuan cahaya matahari dan klorofil.</p>
-        </body></html>
-      `;
-      const blob = new Blob(['\ufeff', htmlContent], { type: 'application/msword' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = 'Template_Soal_Word_CBT_Promax.docx';
-      a.click();
-      showToast('Template Soal Word berhasil diunduh.', 'success');
+    async function generateWordTemplateDocx() {
+      try {
+        if (!window.JSZip) {
+          showToast('Library JSZip belum termuat, periksa koneksi internet.', 'error');
+          return;
+        }
+
+        const sampleLines = [
+          'TEMPLATE IMPORT BANK SOAL CBT PROMAX (5 TIPE SOAL)',
+          'Petunjuk: Pertahankan tag [NO: ...], [TIPE: ...], [BOBOT: ...], PERTANYAAN:, dan KUNCI:',
+          '',
+          '[NO: 1] [TIPE: PG] [BOBOT: 20]',
+          'PERTANYAAN: Ibu kota Provinsi Kalimantan Timur adalah...',
+          'A. Balikpapan',
+          'B. Samarinda',
+          'C. Tenggarong',
+          'D. Bontang',
+          'KUNCI: B',
+          '',
+          '[NO: 2] [TIPE: PGK] [BOBOT: 20]',
+          'PERTANYAAN: Pilihlah dua bilangan prima di bawah ini!',
+          'A. 2',
+          'B. 4',
+          'C. 7',
+          'D. 9',
+          'KUNCI: A, C',
+          '',
+          '[NO: 3] [TIPE: BS] [BOBOT: 20]',
+          'PERTANYAAN: Tentukan Benar atau Salah untuk setiap pernyataan berikut:',
+          'PERNYATAAN: Air mendidih pada suhu 100 derajat Celcius | Matahari terbit dari arah barat',
+          'KUNCI: Benar, Salah',
+          '',
+          '[NO: 4] [TIPE: MENJODOHKAN] [BOBOT: 20]',
+          'PERTANYAAN: Jodohkan negara di sebelah kiri dengan ibu kotanya di sebelah kanan!',
+          'KIRI: Indonesia | Jepang',
+          'KANAN: Jakarta | Tokyo',
+          'KUNCI: OTOMATIS',
+          '',
+          '[NO: 5] [TIPE: URAIAN] [BOBOT: 20]',
+          'PERTANYAAN: Jelaskan secara singkat manfaat menjaga kebersihan lingkungan sekolah!',
+          'KUNCI: Lingkungan menjadi sehat, nyaman untuk belajar, dan mencegah penyakit.'
+        ];
+
+        const escapeXml = (str) => String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&apos;');
+
+        const paragraphsXml = sampleLines.map(line =>
+          `<w:p><w:r><w:t xml:space="preserve">${escapeXml(line)}</w:t></w:r></w:p>`
+        ).join('');
+
+        const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>`;
+
+        const relsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`;
+
+        const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    ${paragraphsXml}
+    <w:sectPr>
+      <w:pgSz w:w="11906" w:h="16838"/>
+      <w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>
+    </w:sectPr>
+  </w:body>
+</w:document>`;
+
+        const zip = new window.JSZip();
+        zip.file('[Content_Types].xml', contentTypesXml);
+        zip.folder('_rels').file('.rels', relsXml);
+        zip.folder('word').file('document.xml', documentXml);
+
+        const blob = await zip.generateAsync({
+          type: 'blob',
+          mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        });
+
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'Template_Soal_CBT_Promax.docx';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast('Template Word (.docx) berhasil diunduh.', 'success');
+      } catch (err) {
+        showToast('Gagal membuat template Word: ' + err.message, 'error');
+      }
     }
 
     async function handleImportWordDocx(file, subjectId) {
