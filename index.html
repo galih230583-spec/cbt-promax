@@ -1420,7 +1420,13 @@
                     <td class="py-2.5 px-3"><input type="checkbox" class="row-check-teacher rounded" data-id="${t.id}" ${state.selectedIds.has(t.id) ? 'checked' : ''} /></td>
                     <td class="py-2.5 px-3 font-mono text-xs">${esc(t.nip || '-')}</td>
                     <td class="py-2.5 px-3 font-semibold text-slate-900 whitespace-nowrap">${esc(t.nama)}</td>
-                    <td class="py-2.5 px-3 font-medium text-slate-800">${esc(t.mapel_ampu)}</td>
+                    <td class="py-2.5 px-3">
+                      <div class="flex flex-wrap gap-1">
+                        ${(t.mapel_ampu || '-').split(',').map(m => m.trim()).filter(Boolean).map(m => `
+                          <span class="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-bold text-[11px]">${esc(m)}</span>
+                        `).join('')}
+                      </div>
+                    </td>
                     <td class="py-2.5 px-3"><span class="px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 font-bold text-xs">${esc(t.kelas_ampu || '-')}</span></td>
                     <td class="py-2.5 px-3 font-mono text-xs font-bold text-slate-700">${esc(t.username || '-')}</td>
                     <td class="py-2.5 px-3 font-mono text-xs text-slate-600">${esc(t.password || '-')}</td>
@@ -1456,9 +1462,10 @@
 
       document.getElementById('tpl-teacher-btn').onclick = () => {
         const ws = XLSX.utils.json_to_sheet([
-          { NIP: '198501012010011001', Nama_Guru: 'Siti Aminah, S.Pd.', Mata_Pelajaran: 'Bahasa Indonesia', Kelas_Diampu: 'IX-A, IX-B', Username: 'guru1', Password: '123' },
-          { NIP: '198805122014021002', Nama_Guru: 'Rahmat Hidayat, S.Si.', Mata_Pelajaran: 'IPA', Kelas_Diampu: 'IX-A', Username: 'guru2', Password: '123' }
+          { NIP: '198501012010011001', Nama_Guru: 'Siti Aminah, S.Pd.', Mata_Pelajaran: 'Bahasa Indonesia, Seni Budaya', Kelas_Diampu: 'IX-A, IX-B', Username: 'guru1', Password: '123' },
+          { NIP: '198805122014021002', Nama_Guru: 'Rahmat Hidayat, S.Si.', Mata_Pelajaran: 'IPA, Prakarya', Kelas_Diampu: 'IX-A', Username: 'guru2', Password: '123' }
         ]);
+        ws['!cols'] = [{ wch: 20 }, { wch: 25 }, { wch: 28 }, { wch: 16 }, { wch: 14 }, { wch: 12 }];
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, ws, 'Template_Guru');
         XLSX.writeFile(wb, 'Template_Guru_CBT_Promax.xlsx');
@@ -1508,10 +1515,18 @@
     }
 
     function openTeacherModal(teacher) {
+      const existingTeacherMapels = (teacher?.mapel_ampu || '')
+        .split(',')
+        .map(m => m.trim())
+        .filter(Boolean);
+      const selectedMapelSet = new Set(existingTeacherMapels);
+
       const uniqueSubjects = [...new Set([
         ...state.master_subjects.map(m => m.nama_mapel),
-        ...state.subjects.map(s => s.nama_mapel)
-      ].filter(Boolean))];
+        ...state.subjects.map(s => s.nama_mapel),
+        ...existingTeacherMapels
+      ].filter(Boolean))].sort();
+
       const classOptions = getAvailableClassList(teacher?.kelas_ampu || '');
       const selectedClasses = new Set((teacher?.kelas_ampu || '').split(',').map(c => c.trim()).filter(Boolean));
 
@@ -1529,16 +1544,31 @@
           </div>
 
           <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1">Mata Pelajaran Diampu</label>
-            <input type="text" id="tea-mapel" list="mapel-suggestions" required placeholder="Ketik atau pilih mata pelajaran" value="${esc(teacher?.mapel_ampu || '')}" class="w-full px-3.5 py-2 rounded-xl border border-slate-200" />
-            <datalist id="mapel-suggestions">
-              ${uniqueSubjects.map(m => `<option value="${esc(m)}">`).join('')}
-            </datalist>
+            <div class="flex items-center justify-between mb-1.5">
+              <label class="block text-xs font-bold text-slate-700">Mata Pelajaran Diampu (Bisa Pilih &gt; 1 Mapel)</label>
+              <span id="tea-mapel-count-badge" class="text-[11px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded">${selectedMapelSet.size} Mapel Dipilih</span>
+            </div>
+            <div id="tea-mapel-checklist" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-3 rounded-xl bg-slate-50 border border-slate-200 max-h-36 overflow-y-auto mb-2">
+              ${uniqueSubjects.length === 0 ? `
+                <p class="col-span-full text-xs text-slate-400 py-1">Belum ada master mapel. Tambahkan melalui kolom di bawah.</p>
+              ` : uniqueSubjects.map(m => `
+                <label class="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer p-1.5 rounded-lg hover:bg-white">
+                  <input type="checkbox" class="tea-mapel-check rounded" value="${esc(m)}" ${selectedMapelSet.has(m) ? 'checked' : ''} />
+                  <span class="truncate" title="${esc(m)}">${esc(m)}</span>
+                </label>
+              `).join('')}
+            </div>
+            <div class="flex gap-2">
+              <input type="text" id="tea-custom-mapel-input" placeholder="Tambah mapel lain (pisahkan koma jika lebih dari 1)..." class="flex-1 px-3 py-1.5 rounded-xl border border-slate-200 text-xs" />
+              <button type="button" id="tea-add-custom-mapel-btn" class="px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-bold shrink-0">
+                + Tambah Mapel
+              </button>
+            </div>
           </div>
 
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1.5">Checklist Kelas yang Diampu</label>
-            <div class="grid grid-cols-3 gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200 max-h-36 overflow-y-auto">
+            <div class="grid grid-cols-3 gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200 max-h-32 overflow-y-auto">
               ${classOptions.map(c => `
                 <label class="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer p-1 rounded hover:bg-white">
                   <input type="checkbox" class="tea-kelas-check rounded" value="${esc(c)}" ${selectedClasses.has(c) ? 'checked' : ''} />
@@ -1564,10 +1594,52 @@
             <button type="submit" class="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-blue-700">Simpan Data Guru</button>
           </div>
         </form>
-      `);
+      `, 'max-w-xl');
+
+      const updateMapelCountBadge = () => {
+        const cnt = document.querySelectorAll('.tea-mapel-check:checked').length;
+        const badge = document.getElementById('tea-mapel-count-badge');
+        if (badge) badge.textContent = `${cnt} Mapel Dipilih`;
+      };
+
+      document.querySelectorAll('.tea-mapel-check').forEach(cb => {
+        cb.onchange = updateMapelCountBadge;
+      });
+
+      document.getElementById('tea-add-custom-mapel-btn').onclick = () => {
+        const inp = document.getElementById('tea-custom-mapel-input');
+        const items = inp.value.split(',').map(x => x.trim()).filter(Boolean);
+        if (items.length === 0) return;
+        const listEl = document.getElementById('tea-mapel-checklist');
+        const existingValues = new Set(Array.from(document.querySelectorAll('.tea-mapel-check')).map(c => c.value.toLowerCase()));
+        items.forEach(item => {
+          if (!existingValues.has(item.toLowerCase())) {
+            const lbl = document.createElement('label');
+            lbl.className = 'flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer p-1.5 rounded-lg hover:bg-white';
+            lbl.innerHTML = `<input type="checkbox" class="tea-mapel-check rounded" value="${esc(item)}" checked /><span class="truncate">${esc(item)}</span>`;
+            lbl.querySelector('input').onchange = updateMapelCountBadge;
+            listEl.appendChild(lbl);
+            existingValues.add(item.toLowerCase());
+          } else {
+            document.querySelectorAll('.tea-mapel-check').forEach(c => {
+              if (c.value.toLowerCase() === item.toLowerCase()) c.checked = true;
+            });
+          }
+        });
+        inp.value = '';
+        updateMapelCountBadge();
+      };
 
       document.getElementById('teacher-form').onsubmit = async (e) => {
         e.preventDefault();
+        const checkedMapels = Array.from(document.querySelectorAll('.tea-mapel-check:checked')).map(cb => cb.value);
+        const extraTyped = document.getElementById('tea-custom-mapel-input').value.split(',').map(x => x.trim()).filter(Boolean);
+        const allMapels = [...new Set([...checkedMapels, ...extraTyped])];
+
+        if (allMapels.length === 0) {
+          showToast('Silakan pilih atau tambahkan minimal 1 mata pelajaran yang diampu.', 'warning');
+          return;
+        }
         const checkedClasses = Array.from(document.querySelectorAll('.tea-kelas-check:checked')).map(cb => cb.value);
         if (checkedClasses.length === 0) {
           showToast('Silakan centang minimal 1 kelas yang diampu.', 'warning');
@@ -1576,7 +1648,7 @@
         const payload = {
           nip: document.getElementById('tea-nip').value.trim(),
           nama: document.getElementById('tea-nama').value.trim(),
-          mapel_ampu: document.getElementById('tea-mapel').value.trim(),
+          mapel_ampu: allMapels.join(', '),
           kelas_ampu: checkedClasses.join(', '),
           username: document.getElementById('tea-user').value.trim(),
           password: document.getElementById('tea-pass').value.trim()
