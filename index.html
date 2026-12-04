@@ -1208,9 +1208,31 @@
     // =========================================================================
     // 2. MONITORING PELAKSANAAN UJIAN
     // =========================================================================
+    let monitoringAutoPollTimer = null;
+
+    function startMonitoringAutoPoll() {
+      if (monitoringAutoPollTimer) clearInterval(monitoringAutoPollTimer);
+      monitoringAutoPollTimer = setInterval(async () => {
+        if (state.activeMenu === 'monitoring' && state.selectedMonitoringSubject && (state.role === 'admin' || state.role === 'teacher')) {
+          await loadAllAdminData();
+          renderAdminPageContent();
+        } else {
+          clearInterval(monitoringAutoPollTimer);
+          monitoringAutoPollTimer = null;
+        }
+      }, 6000);
+    }
+
     function renderMonitoringPage(container) {
       const activeSubs = getScopedSubjects().filter(s => s.is_active);
       const selectedSub = activeSubs.find(s => s.id === state.selectedMonitoringSubject) || null;
+
+      if (selectedSub) {
+        startMonitoringAutoPoll();
+      } else if (monitoringAutoPollTimer) {
+        clearInterval(monitoringAutoPollTimer);
+        monitoringAutoPollTimer = null;
+      }
 
       let detailMonitoringHtml = '';
       if (selectedSub) {
@@ -1259,7 +1281,7 @@
                     <tr><td colspan="7" class="py-8 text-center text-slate-400">Tidak ada peserta terdaftar untuk kelas ${esc(selectedSub.kelas)}.</td></tr>
                   ` : eligibleStudents.map((stu, i) => {
                     const res = subResults.find(r => r.student_id === stu.id);
-                    const viol = res?.pelanggaran || 0;
+                    const viol = Number(res?.pelanggaran || 0);
                     const maxViolSub = Number(selectedSub.batas_pelanggaran || state.settings.max_pelanggaran || 3);
                     const isLocked = res && (res.status === 'terkunci' || (res.status !== 'selesai' && viol >= maxViolSub));
 
@@ -4452,17 +4474,18 @@
           copyQ._shuffledOptions = ['A', 'B', 'C', 'D']
             .filter(k => copyQ.opsi_data && copyQ.opsi_data[k])
             .map(k => ({ key: k, text: copyQ.opsi_data[k] }));
-        } else if (copyQ.tipe_soal === 'MENJODOHKAN') {
-          const kananRaw = Array.isArray(copyQ.opsi_data?.kanan) ? [...copyQ.opsi_data.kanan] : [];
-          if (sub.acak_opsi && kananRaw.length > 1) {
-            let shuffledKanan = shuffleArray(kananRaw);
-            // Pastikan hasil acakan tidak sama persis dengan urutan kunci sejajar (jika lebih dari 1 item)
-            if (JSON.stringify(shuffledKanan) === JSON.stringify(kananRaw)) {
-              shuffledKanan = [...kananRaw.slice(1), kananRaw[0]];
+        }
+
+        if (copyQ.tipe_soal === 'MENJODOHKAN') {
+          const kananArr = Array.isArray(copyQ.opsi_data?.kanan) ? [...copyQ.opsi_data.kanan] : [];
+          if (sub.acak_opsi && kananArr.length > 1) {
+            let shuffled = shuffleArray(kananArr);
+            if (JSON.stringify(shuffled) === JSON.stringify(kananArr)) {
+              shuffled = [...kananArr.slice(1), kananArr[0]];
             }
-            copyQ._shuffledKanan = shuffledKanan;
+            copyQ._shuffledKanan = shuffled;
           } else {
-            copyQ._shuffledKanan = kananRaw;
+            copyQ._shuffledKanan = kananArr;
           }
         }
         return copyQ;
@@ -4472,81 +4495,142 @@
         preparedQuestions = shuffleArray(preparedQuestions);
       }
 
-      const storageKey = `cbt_promax_${state.user.id}_${sub.id}`;
-      let savedDraft = null;
-      try { savedDraft = JSON.parse(localStorage.getItem(storageKey)); } catch (_) {}
-
-      const existingServerResult = state.exam_results.find(r => r.subject_id === sub.id);
-      const maxViolAllowed = Number(sub.batas_pelanggaran || state.settings.max_pelanggaran || 3);
-
-      // Jika di server statusnya sudah dibuka kuncinya (pelanggaran === 0 & status === 'mengerjakan'), sinkronkan pelanggaran lokal ke 0
-      let initialViolations = savedDraft?.violations || 0;
-      let isInitiallyLocked = false;
-
-      if (existingServerResult) {
-        if (existingServerResult.status === 'terkunci' || existingServerResult.pelanggaran >= maxViolAllowed) {
-          isInitiallyLocked = true;
-          initialViolations = Math.max(initialViolations, Number(existingServerResult.pelanggaran || maxViolAllowed));
-        } else if (existingServerResult.status === 'mengerjakan' && Number(existingServerResult.pelanggaran || 0) === 0) {
-          initialViolations = 0;
-        } else {
-          initialViolations = Math.max(initialViolations, Number(existingServerResult.pelanggaran || 0));
-        }
-      } else if (initialViolations >= maxViolAllowed) {
-        isInitiallyLocked = true;
-      }
-
       state.activeExam = sub;
       state.examQuestions = preparedQuestions;
-      state.examAnswers = savedDraft?.answers || existingServerResult?.jawaban_siswa || {};
-      state.examDoubtful = savedDraft?.doubtful || {};
       state.currentQIndex = 0;
-      state.remainingSeconds = savedDraft?.remainingSeconds || (sub.durasi_menit * 60);
-      state.violations = initialViolations;
-      state.isExamLocked = isInitiallyLocked;
       state.isSubmittingExam = false;
+      state.isExamLocked = false;
 
-      saveExamDraftToLocal();
+      const storageKey = `cbt_promax_${state.user.id}_${sub.id}`;
+      const savedDraft = JSON.parse(localStorage.getItem(storageKey) || 'null');
+      const existingServerRes = state.exam_results.find(r => r.subject_id === sub.id && r.status !== 'selesai');
+      const maxViolLimit = Number(sub.batas_pelanggaran || state.settings.max_pelanggaran || 3);
 
-      // Langsung buka layar ujian dalam mode Fullscreen
-      try {
-        if (document.documentElement.requestFullscreen) {
-          document.documentElement.requestFullscreen().catch(() => {});
-        }
-      } catch (_) {}
+      if (savedDraft) {
+        state.examAnswers = savedDraft.answers || {};
+        state.examDoubtful = savedDraft.doubtful || {};
+        state.remainingSeconds = savedDraft.remainingSeconds || (sub.durasi_menit * 60);
+        state.violations = existingServerRes ? Number(existingServerRes.pelanggaran || 0) : (savedDraft.violations || 0);
+      } else {
+        state.examAnswers = existingServerRes?.jawaban_siswa || {};
+        state.examDoubtful = {};
+        state.remainingSeconds = sub.durasi_menit * 60;
+        state.violations = existingServerRes ? Number(existingServerRes.pelanggaran || 0) : 0;
+      }
+
+      // Sinkronisasi status terbaru dari server agar jika status sudah dibuka kuncinya oleh Pengawas langsung terbaca
+      if (!IS_PREVIEW && supabase) {
+        try {
+          const { data: liveRow } = await supabase
+            .from('exam_results')
+            .select('status, pelanggaran')
+            .eq('student_id', state.user.id)
+            .eq('subject_id', sub.id)
+            .maybeSingle();
+          if (liveRow && liveRow.status !== 'selesai') {
+            state.violations = Number(liveRow.pelanggaran || 0);
+            if (liveRow.status === 'terkunci' || state.violations >= maxViolLimit) {
+              state.isExamLocked = true;
+            }
+          }
+        } catch (_) {}
+      } else if (existingServerRes && (existingServerRes.status === 'terkunci' || state.violations >= maxViolLimit)) {
+        state.isExamLocked = true;
+      }
+
+      if (!state.isExamLocked) {
+        try {
+          if (document.documentElement.requestFullscreen) {
+            await document.documentElement.requestFullscreen().catch(() => {});
+          }
+        } catch (_) {}
+        enableAntiCheat();
+        startExamTimer();
+      }
+
+      renderExamRoomView();
 
       if (state.isExamLocked) {
         renderExamLockedModal();
         return;
       }
 
-      enableAntiCheat();
-      startExamTimer();
-      renderExamRoomView();
+      // Catat status 'mengerjakan' ke database secara non-blocking dengan jeda acak (jitter) agar 250 siswa tidak membanjiri DB bersamaan
+      const jitterMs = Math.floor(Math.random() * 1500);
+      setTimeout(() => {
+        syncExamStatusToServer('mengerjakan');
+      }, jitterMs);
+    }
 
-      // Sinkron status 'mengerjakan' ke server agar langsung muncul di Monitoring Ujian
-      syncExamStatusToServer('mengerjakan');
+    let sharedAudioCtx = null;
+    function unlockAudioEngine() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
+        if (sharedAudioCtx.state === 'suspended') sharedAudioCtx.resume().catch(() => {});
+      } catch (_) {}
     }
 
     function playWarningSound(isLockAlarm = false) {
       try {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (!AudioCtx) return;
-        const ctx = new AudioCtx();
-        const notes = isLockAlarm ? [880, 620, 880, 620, 980] : [880, 660, 880];
-        notes.forEach((freq, idx) => {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = 'sawtooth';
-          osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.16);
-          gain.gain.setValueAtTime(0.28, ctx.currentTime + idx * 0.16);
-          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.16 + 0.14);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(ctx.currentTime + idx * 0.16);
-          osc.stop(ctx.currentTime + idx * 0.16 + 0.15);
-        });
+        unlockAudioEngine();
+        if (sharedAudioCtx) {
+          const notes = isLockAlarm ? [980, 620, 980, 620, 1100] : [920, 660, 920];
+          notes.forEach((freq, idx) => {
+            const osc = sharedAudioCtx.createOscillator();
+            const gain = sharedAudioCtx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(freq, sharedAudioCtx.currentTime + idx * 0.16);
+            gain.gain.setValueAtTime(0.35, sharedAudioCtx.currentTime + idx * 0.16);
+            gain.gain.exponentialRampToValueAtTime(0.001, sharedAudioCtx.currentTime + idx * 0.16 + 0.14);
+            osc.connect(gain);
+            gain.connect(sharedAudioCtx.destination);
+            osc.start(sharedAudioCtx.currentTime + idx * 0.16);
+            osc.stop(sharedAudioCtx.currentTime + idx * 0.16 + 0.15);
+          });
+        }
+        if ('speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(
+            isLockAlarm ? 'Peringatan! Akun ujian Anda terkunci otomatis.' : 'Peringatan! Pelanggaran keamanan ujian terdeteksi.'
+          );
+          utter.lang = 'id-ID';
+          utter.rate = 1.1;
+          window.speechSynthesis.speak(utter);
+        }
       } catch (_) {}
+    }
+
+    async function upsertExamResultSafe(payload) {
+      if (IS_PREVIEW || !supabase) return;
+      // 1. Coba upsert langsung (jika constraint unik student_id,subject_id tersedia)
+      const { error: upsertErr } = await supabase
+        .from('exam_results')
+        .upsert([payload], { onConflict: 'student_id,subject_id' });
+
+      if (!upsertErr) return;
+
+      // 2. Fallback: Cek baris yang sudah ada berdasarkan student_id & subject_id lalu UPDATE atau INSERT
+      const { data: existingRows } = await supabase
+        .from('exam_results')
+        .select('id')
+        .eq('student_id', payload.student_id)
+        .eq('subject_id', payload.subject_id)
+        .limit(1);
+
+      if (Array.isArray(existingRows) && existingRows.length > 0) {
+        const { error: updErr } = await supabase
+          .from('exam_results')
+          .update(payload)
+          .eq('id', existingRows[0].id);
+        if (updErr) throw updErr;
+      } else {
+        const { error: insErr } = await supabase
+          .from('exam_results')
+          .insert([payload]);
+        if (insErr) throw insErr;
+      }
     }
 
     async function syncExamStatusToServer(statusOverride = null) {
@@ -4559,7 +4643,7 @@
         student_id: state.user.id,
         subject_id: sub.id,
         jawaban_siswa: state.examAnswers,
-        pelanggaran: state.violations,
+        pelanggaran: Number(state.violations || 0),
         status: computedStatus
       };
 
@@ -4577,11 +4661,9 @@
         return;
       }
 
-      if (supabase) {
-        try {
-          await supabase.from('exam_results').upsert([payload], { onConflict: 'student_id,subject_id' });
-        } catch (_) {}
-      }
+      try {
+        await upsertExamResultSafe(payload);
+      } catch (_) {}
     }
 
     function saveExamDraftToLocal() {
@@ -4647,6 +4729,8 @@
     function enableAntiCheat() {
       if (state.antiCheatActive) return;
       state.antiCheatActive = true;
+      unlockAudioEngine();
+      document.addEventListener('pointerdown', unlockAudioEngine, { once: true });
       document.addEventListener('visibilitychange', handleVisibilityChange);
       window.addEventListener('blur', handleWindowBlur);
       document.addEventListener('fullscreenchange', handleFullscreenChange);
@@ -4800,6 +4884,7 @@
         </div>
       `, 'max-w-sm');
       document.getElementById('ack-violation-btn').onclick = () => {
+        unlockAudioEngine();
         closeModal();
         if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
           document.documentElement.requestFullscreen().catch(() => {});
