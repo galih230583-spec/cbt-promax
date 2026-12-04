@@ -593,20 +593,59 @@
       return allowedList.includes(studentAgama);
     }
 
-    function isScheduleVisibleForStudent(sub) {
-      if (!sub || !sub.is_active) return false;
-      const targetClasses = (sub.kelas || '').split(',').map(c => c.trim().toLowerCase()).filter(Boolean);
-      const studentClass = (state.user?.kelas || '').trim().toLowerCase();
-      if (!targetClasses.includes(studentClass)) return false;
+    function normalizeClassToken(str) {
+      return String(str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    }
 
-      if (!matchesScheduleReligion(sub, state.user)) return false;
+    function getScheduleTimeStatus(sub) {
+      if (!sub || !sub.is_active) return { allowed: false, status: 'nonaktif', label: 'Nonaktif' };
 
-      if (!sub.tanggal_ujian || !sub.jam_mulai || !sub.jam_selesai) return true;
+      const targetClassesRaw = (sub.kelas || '').split(',').map(c => c.trim()).filter(Boolean);
+      const targetClassesNorm = targetClassesRaw.map(normalizeClassToken);
+      const studentClassRaw = (state.user?.kelas || '').trim();
+      const studentClassNorm = normalizeClassToken(studentClassRaw);
+
+      const classMatches = targetClassesRaw.some(c => c.toLowerCase() === 'semua' || c.toLowerCase() === 'all') ||
+        (studentClassNorm && targetClassesNorm.includes(studentClassNorm));
+
+      if (!classMatches) return { allowed: false, status: 'wrong_class', label: 'Bukan Kelas Anda' };
+      if (!matchesScheduleReligion(sub, state.user)) return { allowed: false, status: 'wrong_religion', label: 'Bukan Agama Anda' };
+
+      if (!sub.tanggal_ujian || !sub.jam_mulai || !sub.jam_selesai) {
+        return { allowed: true, status: 'open', label: 'Siap Dikerjakan' };
+      }
+
+      // Normalisasi format tanggal YYYY-MM-DD dan waktu HH:MM (menangani format HH:MM:SS dari database)
+      const datePart = String(sub.tanggal_ujian).trim().slice(0, 10);
+      const startParts = String(sub.jam_mulai).trim().split(':');
+      const endParts = String(sub.jam_selesai).trim().split(':');
+
+      const [y, m, d] = datePart.split('-').map(Number);
+      const sh = Number(startParts[0] || 0);
+      const sm = Number(startParts[1] || 0);
+      const eh = Number(endParts[0] || 23);
+      const em = Number(endParts[1] || 59);
+
+      if (!y || !m || !d) return { allowed: true, status: 'open', label: 'Siap Dikerjakan' };
+
       const now = new Date();
-      const startDt = new Date(`${sub.tanggal_ujian}T${sub.jam_mulai}:00`);
-      const endDt = new Date(`${sub.tanggal_ujian}T${sub.jam_selesai}:59`);
-      if (isNaN(startDt.getTime()) || isNaN(endDt.getTime())) return true;
-      return now >= startDt && now <= endDt;
+      const startDt = new Date(y, m - 1, d, sh, sm, 0, 0);
+      const endDt = new Date(y, m - 1, d, eh, em, 59, 999);
+
+      if (isNaN(startDt.getTime()) || isNaN(endDt.getTime())) {
+        return { allowed: true, status: 'open', label: 'Siap Dikerjakan' };
+      }
+      if (now < startDt) {
+        return { allowed: true, status: 'upcoming', label: `Belum Mulai (${String(sh).padStart(2, '0')}:${String(sm).padStart(2, '0')})` };
+      }
+      if (now > endDt) {
+        return { allowed: true, status: 'ended', label: 'Waktu Jadwal Berakhir' };
+      }
+      return { allowed: true, status: 'open', label: 'Sedang Berlangsung' };
+    }
+
+    function isScheduleVisibleForStudent(sub) {
+      return getScheduleTimeStatus(sub).allowed;
     }
 
     // =========================================================================
@@ -4132,27 +4171,43 @@
             <h3 class="font-extrabold text-slate-900 text-sm sm:text-base mb-3">Jadwal Ujian Tersedia Saat Ini</h3>
             ${visibleSchedules.length === 0 ? `
               <div class="glass-card rounded-2xl p-8 text-center text-slate-500 text-xs sm:text-sm">
-                Tidak ada jadwal ujian yang aktif pada jam ini untuk kelas <strong>${esc(state.user.kelas)}</strong>.
+                Tidak ada jadwal ujian yang aktif untuk kelas <strong>${esc(state.user.kelas)}</strong>. Pastikan Admin/Guru telah mengaktifkan jadwal ujian.
               </div>
             ` : `
               <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 ${visibleSchedules.map(sub => {
                   const alreadyDone = completedResults.some(r => r.subject_id === sub.id);
+                  const timeInfo = getScheduleTimeStatus(sub);
+                  const jamMulaiFmt = String(sub.jam_mulai || '00:00').slice(0, 5);
+                  const jamSelesaiFmt = String(sub.jam_selesai || '23:59').slice(0, 5);
                   return `
                     <div class="glass-card rounded-2xl p-5 flex flex-col justify-between">
                       <div>
-                        <div class="flex items-center justify-between mb-2">
+                        <div class="flex items-center justify-between gap-2 mb-2">
                           <span class="text-[11px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700">${esc(sub.kode_mapel)}</span>
                           <span class="text-xs font-semibold text-slate-500">${sub.durasi_menit} Menit</span>
                         </div>
                         <h4 class="font-extrabold text-slate-900 text-base">${esc(sub.nama_mapel)}</h4>
-                        <p class="text-xs text-slate-500 mt-1">Waktu: ${esc(sub.jam_mulai)} - ${esc(sub.jam_selesai)}</p>
+                        <p class="text-xs text-slate-500 mt-1">Tanggal: ${esc(sub.tanggal_ujian || '-')} • Waktu: ${esc(jamMulaiFmt)} - ${esc(jamSelesaiFmt)}</p>
+                        <div class="mt-2">
+                          <span class="inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
+                            timeInfo.status === 'open'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : timeInfo.status === 'upcoming'
+                                ? 'bg-amber-50 text-amber-700'
+                                : 'bg-slate-100 text-slate-600'
+                          }">${esc(timeInfo.label)}</span>
+                        </div>
                       </div>
                       <div class="mt-4 pt-3 border-t border-slate-100">
                         ${alreadyDone ? `
                           <div class="w-full py-2.5 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-bold text-center">
                             Sudah Dikerjakan
                           </div>
+                        ` : timeInfo.status === 'upcoming' ? `
+                          <button disabled class="w-full py-2.5 rounded-xl bg-amber-100 text-amber-800 text-xs font-bold cursor-not-allowed">
+                            Menunggu Jadwal (${esc(jamMulaiFmt)})
+                          </button>
                         ` : `
                           <button class="start-exam-prompt-btn w-full py-2.5 rounded-xl bg-slate-900 hover:bg-blue-700 text-white text-xs font-bold transition" data-id="${sub.id}">
                             Mulai Ujian
@@ -4277,12 +4332,16 @@
       }
 
       if (Array.isArray(sub.selected_question_ids) && sub.selected_question_ids.length > 0) {
-        const allowSet = new Set(sub.selected_question_ids);
-        rawQuestions = rawQuestions.filter(q => allowSet.has(q.id));
+        const allowSet = new Set(sub.selected_question_ids.map(String));
+        const filteredBySelection = rawQuestions.filter(q => allowSet.has(String(q.id)));
+        // Gunakan hasil seleksi jika valid; jika ID seleksi sudah usang/terhapus, gunakan seluruh soal mapel tersebut
+        if (filteredBySelection.length > 0) {
+          rawQuestions = filteredBySelection;
+        }
       }
 
       if (rawQuestions.length === 0) {
-        showToast('Soal ujian belum tersedia untuk mata pelajaran ini.', 'warning');
+        showToast('Soal ujian belum tersedia untuk mata pelajaran ini. Hubungi pengawas/guru.', 'warning');
         return;
       }
 
@@ -4318,13 +4377,15 @@
       state.violations = savedDraft?.violations || 0;
 
       if (!IS_PREVIEW && supabase) {
-        await supabase.from('exam_results').upsert([{
-          student_id: state.user.id,
-          subject_id: sub.id,
-          jawaban_siswa: state.examAnswers,
-          pelanggaran: state.violations,
-          status: 'mengerjakan'
-        }], { onConflict: 'student_id,subject_id' }).catch(() => {});
+        try {
+          await supabase.from('exam_results').upsert([{
+            student_id: state.user.id,
+            subject_id: sub.id,
+            jawaban_siswa: state.examAnswers,
+            pelanggaran: state.violations,
+            status: 'mengerjakan'
+          }], { onConflict: 'student_id,subject_id' });
+        } catch (_) {}
       } else if (IS_PREVIEW) {
         const existingIdx = previewStore.exam_results.findIndex(r => r.student_id === state.user.id && r.subject_id === sub.id);
         if (existingIdx === -1) {
