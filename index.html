@@ -3569,6 +3569,195 @@ DINAS PENDIDIKAN DAN KEBUDAYAAN</p>
     }
 
     // =========================================================================
+    // 9. PENGATURAN SEKOLAH, KOP SURAT & UPLOAD LOGO DINAS / SEKOLAH
+    // =========================================================================
+    function renderSettingsPage(container) {
+      const s = state.settings;
+      let logoDinasData = s.logo_dinas || '';
+      let logoSekolahData = s.logo_sekolah || '';
+
+      container.innerHTML = `
+        <div class="mb-6">
+          <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900">Pengaturan Sekolah &amp; Kop Surat</h1>
+          <p class="text-xs sm:text-sm text-slate-500">Atur identitas sekolah, tahun ajaran, kepala sekolah, dan unggah Logo Dinas serta Logo Sekolah untuk dokumen A4 &amp; halaman login</p>
+        </div>
+
+        <form id="settings-form" class="glass-card rounded-2xl p-5 sm:p-6 space-y-5 text-sm">
+          <!-- Upload Logo Dinas & Sekolah -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-2xl bg-slate-50 border border-slate-200">
+            <div class="flex items-center gap-4">
+              <div id="preview-logo-dinas" class="w-16 h-16 rounded-xl bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
+                ${logoDinasData ? `<img src="${logoDinasData}" class="w-full h-full object-contain p-1" />` : `<span class="text-[10px] text-slate-400 text-center px-1">Logo Dinas</span>`}
+              </div>
+              <div class="min-w-0 flex-1">
+                <label class="block text-xs font-bold text-slate-800 mb-1">Upload Logo Dinas / Pemkab</label>
+                <input type="file" id="input-logo-dinas" accept="image/*" class="text-xs w-full mb-1.5" />
+                ${logoDinasData ? `<button type="button" id="clear-logo-dinas" class="text-[11px] font-bold text-rose-600 hover:underline">Hapus Logo Dinas</button>` : ''}
+              </div>
+            </div>
+
+            <div class="flex items-center gap-4">
+              <div id="preview-logo-sekolah" class="w-16 h-16 rounded-xl bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
+                ${logoSekolahData ? `<img src="${logoSekolahData}" class="w-full h-full object-contain p-1" />` : `<span class="text-[10px] text-slate-400 text-center px-1">Logo Sekolah</span>`}
+              </div>
+              <div class="min-w-0 flex-1">
+                <label class="block text-xs font-bold text-slate-800 mb-1">Upload Logo Sekolah (Login &amp; Kop)</label>
+                <input type="file" id="input-logo-sekolah" accept="image/*" class="text-xs w-full mb-1.5" />
+                ${logoSekolahData ? `<button type="button" id="clear-logo-sekolah" class="text-[11px] font-bold text-rose-600 hover:underline">Hapus Logo Sekolah</button>` : ''}
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Nama Instansi / Dinas (Baris Atas Kop)</label>
+              <textarea id="set-dinas" rows="2" required class="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm">${esc(s.nama_dinas)}</textarea>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Nama Sekolah</label>
+              <input type="text" id="set-sekolah" required value="${esc(s.nama_sekolah)}" class="w-full px-3.5 py-2 rounded-xl border border-slate-200 font-bold" />
+              <label class="block text-xs font-bold text-slate-700 mt-2.5 mb-1">Alamat Lengkap Sekolah</label>
+              <input type="text" id="set-alamat" required value="${esc(s.alamat_sekolah)}" class="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Tahun Pelajaran</label>
+              <input type="text" id="set-ta" required value="${esc(s.tahun_ajaran)}" class="w-full px-3.5 py-2 rounded-xl border border-slate-200" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Semester</label>
+              <select id="set-semester" class="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-white font-bold">
+                <option value="Ganjil" ${s.semester === 'Ganjil' ? 'selected' : ''}>Ganjil</option>
+                <option value="Genap" ${s.semester === 'Genap' ? 'selected' : ''}>Genap</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Default Batas Pelanggaran Anti-Curang</label>
+              <input type="number" id="set-max-viol" min="1" max="15" value="${s.max_pelanggaran || 3}" class="w-full px-3.5 py-2 rounded-xl border border-slate-200 font-bold" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+            <div class="space-y-2.5">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Nama Kepala Sekolah</label>
+                <input type="text" id="set-kepsek" value="${esc(s.kepala_sekolah)}" class="w-full px-3.5 py-2 rounded-xl border border-slate-200" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">NIP Kepala Sekolah</label>
+                <input type="text" id="set-nip-kepsek" value="${esc(s.nip_kepsek)}" class="w-full px-3.5 py-2 rounded-xl border border-slate-200 font-mono text-xs" />
+              </div>
+            </div>
+
+            <div class="space-y-2.5">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Nama Ketua Panitia Ujian</label>
+                <input type="text" id="set-panitia" value="${esc(s.ketua_panitia)}" class="w-full px-3.5 py-2 rounded-xl border border-slate-200" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">NIP Ketua Panitia</label>
+                <input type="text" id="set-nip-panitia" value="${esc(s.nip_panitia)}" class="w-full px-3.5 py-2 rounded-xl border border-slate-200 font-mono text-xs" />
+              </div>
+            </div>
+          </div>
+
+          <div class="pt-3 flex justify-end">
+            <button type="submit" class="px-6 py-2.5 rounded-xl bg-slate-900 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold shadow-lg">
+              Simpan Pengaturan Sekolah
+            </button>
+          </div>
+        </form>
+      `;
+
+      const compressLogo = (file, cb) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const img = new Image();
+          img.onload = () => {
+            const canvas = document.createElement('canvas');
+            const maxDim = 220;
+            const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+            cb(canvas.toDataURL('image/png'));
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      };
+
+      document.getElementById('input-logo-dinas').onchange = (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        compressLogo(file, (dataUrl) => {
+          logoDinasData = dataUrl;
+          document.getElementById('preview-logo-dinas').innerHTML = `<img src="${dataUrl}" class="w-full h-full object-contain p-1" />`;
+        });
+      };
+
+      document.getElementById('input-logo-sekolah').onchange = (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        compressLogo(file, (dataUrl) => {
+          logoSekolahData = dataUrl;
+          document.getElementById('preview-logo-sekolah').innerHTML = `<img src="${dataUrl}" class="w-full h-full object-contain p-1" />`;
+        });
+      };
+
+      const clearDinasBtn = document.getElementById('clear-logo-dinas');
+      if (clearDinasBtn) {
+        clearDinasBtn.onclick = () => {
+          logoDinasData = '';
+          document.getElementById('preview-logo-dinas').innerHTML = `<span class="text-[10px] text-slate-400 text-center px-1">Logo Dinas</span>`;
+        };
+      }
+
+      const clearSekolahBtn = document.getElementById('clear-logo-sekolah');
+      if (clearSekolahBtn) {
+        clearSekolahBtn.onclick = () => {
+          logoSekolahData = '';
+          document.getElementById('preview-logo-sekolah').innerHTML = `<span class="text-[10px] text-slate-400 text-center px-1">Logo Sekolah</span>`;
+        };
+      }
+
+      document.getElementById('settings-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const payload = {
+          id: 1,
+          nama_dinas: document.getElementById('set-dinas').value.trim(),
+          nama_sekolah: document.getElementById('set-sekolah').value.trim(),
+          alamat_sekolah: document.getElementById('set-alamat').value.trim(),
+          tahun_ajaran: document.getElementById('set-ta').value.trim(),
+          semester: document.getElementById('set-semester').value,
+          kepala_sekolah: document.getElementById('set-kepsek').value.trim(),
+          nip_kepsek: document.getElementById('set-nip-kepsek').value.trim(),
+          ketua_panitia: document.getElementById('set-panitia').value.trim(),
+          nip_panitia: document.getElementById('set-nip-panitia').value.trim(),
+          logo_dinas: logoDinasData,
+          logo_sekolah: logoSekolahData,
+          max_pelanggaran: Number(document.getElementById('set-max-viol').value) || 3
+        };
+
+        try {
+          if (IS_PREVIEW) {
+            previewStore.settings = { ...previewStore.settings, ...payload };
+          } else {
+            const { error } = await supabase.from('app_settings').upsert([payload], { onConflict: 'id' });
+            if (error) throw error;
+          }
+          await loadAllAdminData();
+          renderAdminShell();
+          showToast('Pengaturan sekolah & logo berhasil disimpan!', 'success');
+        } catch (err) {
+          showToast('Gagal menyimpan pengaturan: ' + err.message, 'error');
+        }
+      };
+    }
+
+    // =========================================================================
     // 10. PORTAL SISWA & LEMBAR UJIAN ANTI-CURANG (LOCKDOWN)
     // =========================================================================
     function renderStudentShell() {
