@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<html lang="id"><head>
+<html lang="id" translate="no" class="notranslate"><head>
+  <meta name="google" content="notranslate">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>CBT Promax — SMP Negeri 6 Muara Kaman</title>
@@ -201,6 +202,7 @@
           kode_mapel: 'BIND-9',
           nama_mapel: 'Bahasa Indonesia',
           kelas: 'IX-A, IX-B',
+          agama: 'Semua',
           tanggal_ujian: todayStr,
           jam_mulai: '00:00',
           jam_selesai: '23:59',
@@ -214,8 +216,8 @@
         }
       ],
       students: [
-        { id: 's1', nisn: '0091234561', nama: 'Andi Saputra', kelas: 'IX-A', ruang: 'Ruang 01', username: '0091234561', password: '123' },
-        { id: 's2', nisn: '0091234562', nama: 'Nadia Putri Lestari', kelas: 'IX-A', ruang: 'Ruang 01', username: '0091234562', password: '123' }
+        { id: 's1', nisn: '0091234561', nama: 'Andi Saputra', kelas: 'IX-A', agama: 'Islam', ruang: 'Ruang 01', username: '0091234561', password: '123' },
+        { id: 's2', nisn: '0091234562', nama: 'Nadia Putri Lestari', kelas: 'IX-A', agama: 'Kristen', ruang: 'Ruang 01', username: '0091234562', password: '123' }
       ],
       questions: [
         {
@@ -488,11 +490,25 @@
       }
     }
 
+    function matchesScheduleReligion(sub, student) {
+      const targetAgama = (sub?.agama || 'Semua').trim().toLowerCase();
+      if (!targetAgama || targetAgama === 'semua' || targetAgama === 'umum' || targetAgama === 'all') {
+        return true;
+      }
+      const studentAgama = (student?.agama || '').trim().toLowerCase();
+      if (!studentAgama) return false;
+      const allowedList = targetAgama.split(',').map(a => a.trim()).filter(Boolean);
+      return allowedList.includes(studentAgama);
+    }
+
     function isScheduleVisibleForStudent(sub) {
       if (!sub || !sub.is_active) return false;
       const targetClasses = (sub.kelas || '').split(',').map(c => c.trim().toLowerCase()).filter(Boolean);
       const studentClass = (state.user?.kelas || '').trim().toLowerCase();
       if (!targetClasses.includes(studentClass)) return false;
+
+      // Filter berdasarkan Agama siswa untuk ujian pendidikan agama
+      if (!matchesScheduleReligion(sub, state.user)) return false;
 
       if (!sub.tanggal_ujian || !sub.jam_mulai || !sub.jam_selesai) return true;
       const now = new Date();
@@ -930,7 +946,7 @@
       let detailMonitoringHtml = '';
       if (selectedSub) {
         const targetClasses = (selectedSub.kelas || '').split(',').map(c => c.trim().toLowerCase()).filter(Boolean);
-        const eligibleStudents = state.students.filter(st => targetClasses.includes((st.kelas || '').trim().toLowerCase()));
+        const eligibleStudents = state.students.filter(st => targetClasses.includes((st.kelas || '').trim().toLowerCase()) && matchesScheduleReligion(selectedSub, st));
         const subResults = state.exam_results.filter(r => r.subject_id === selectedSub.id);
 
         const doneCount = subResults.filter(r => r.status === 'selesai').length;
@@ -1113,6 +1129,7 @@
                   <th class="py-3 px-3">NISN</th>
                   <th class="py-3 px-3">Nama Lengkap</th>
                   <th class="py-3 px-3">Kelas</th>
+                  <th class="py-3 px-3">Agama</th>
                   <th class="py-3 px-3">Ruang</th>
                   <th class="py-3 px-3">Username</th>
                   <th class="py-3 px-3">Password</th>
@@ -1121,13 +1138,14 @@
               </thead>
               <tbody class="divide-y divide-slate-100">
                 ${filtered.length === 0 ? `
-                  <tr><td colspan="8" class="py-8 text-center text-slate-400">Belum ada data siswa.</td></tr>
+                  <tr><td colspan="9" class="py-8 text-center text-slate-400">Belum ada data siswa.</td></tr>
                 ` : filtered.map(s => `
                   <tr class="hover:bg-slate-50/80">
                     <td class="py-2.5 px-3"><input type="checkbox" class="row-check-student rounded" data-id="${s.id}" ${state.selectedIds.has(s.id) ? 'checked' : ''} /></td>
                     <td class="py-2.5 px-3 font-mono text-xs">${esc(s.nisn)}</td>
                     <td class="py-2.5 px-3 font-semibold text-slate-900 whitespace-nowrap">${esc(s.nama)}</td>
                     <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded bg-slate-100 font-bold text-xs">${esc(s.kelas)}</span></td>
+                    <td class="py-2.5 px-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold text-xs">${esc(s.agama || 'Islam')}</span></td>
                     <td class="py-2.5 px-3 whitespace-nowrap">${esc(s.ruang || '-')}</td>
                     <td class="py-2.5 px-3 font-mono text-xs">${esc(s.username)}</td>
                     <td class="py-2.5 px-3 font-mono text-xs">${esc(s.password)}</td>
@@ -1169,9 +1187,13 @@
 
       document.getElementById('tpl-student-btn').onclick = () => {
         const ws = XLSX.utils.json_to_sheet([
-          { NISN: '0091234561', Nama: 'Andi Saputra', Kelas: 'IX-A', Ruang: 'Ruang 01', Username: '0091234561', Password: '123' },
-          { NISN: '0091234562', Nama: 'Nadia Putri Lestari', Kelas: 'IX-A', Ruang: 'Ruang 01', Username: '0091234562', Password: '123' }
+          { NISN: '0091234561', Nama: 'Andi Saputra', Kelas: 'IX-A', Agama: 'Islam', Ruang: 'Ruang 01', Username: '0091234561', Password: '123' },
+          { NISN: '0091234562', Nama: 'Nadia Putri Lestari', Kelas: 'IX-A', Agama: 'Kristen', Ruang: 'Ruang 01', Username: '0091234562', Password: '123' },
+          { NISN: '0091234563', Nama: 'Maria Goreti', Kelas: 'IX-A', Agama: 'Katolik', Ruang: 'Ruang 01', Username: '0091234563', Password: '123' }
         ]);
+        ws['!cols'] = [
+          { wch: 15 }, { wch: 26 }, { wch: 10 }, { wch: 14 }, { wch: 12 }, { wch: 15 }, { wch: 12 }
+        ];
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, ws, 'Template_Siswa');
         XLSX.writeFile(wb, 'Template_Siswa_CBT_Promax.xlsx');
@@ -1184,10 +1206,23 @@
           const data = await file.arrayBuffer();
           const wb = XLSX.read(data);
           const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+          const normalizeAgama = (val) => {
+            const v = String(val || '').trim();
+            if (!v) return 'Islam';
+            const lower = v.toLowerCase();
+            if (lower.includes('islam')) return 'Islam';
+            if (lower.includes('kristen') || lower.includes('protestan')) return 'Kristen';
+            if (lower.includes('katolik')) return 'Katolik';
+            if (lower.includes('hindu')) return 'Hindu';
+            if (lower.includes('buddha') || lower.includes('budha')) return 'Buddha';
+            if (lower.includes('konghucu')) return 'Konghucu';
+            return v.charAt(0).toUpperCase() + v.slice(1);
+          };
           const payload = rows.map(r => ({
             nisn: String(r.NISN || r.nisn || '').trim(),
             nama: String(r.Nama || r.nama || '').trim(),
             kelas: String(r.Kelas || r.kelas || '').trim(),
+            agama: normalizeAgama(r.Agama || r.agama || r.AGAMA),
             ruang: String(r.Ruang || r.ruang || 'Ruang 01').trim(),
             username: String(r.Username || r.username || r.NISN || '').trim(),
             password: String(r.Password || r.password || '123').trim()
@@ -1233,10 +1268,18 @@
               <input type="text" id="stu-nama" required value="${esc(stu?.nama || '')}" class="w-full px-3.5 py-2 rounded-xl border border-slate-200" />
             </div>
           </div>
-          <div class="grid grid-cols-2 gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label class="block text-xs font-bold text-slate-700 mb-1">Kelas</label>
               <input type="text" id="stu-kelas" required placeholder="Contoh: IX-A" value="${esc(stu?.kelas || '')}" class="w-full px-3.5 py-2 rounded-xl border border-slate-200" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Agama</label>
+              <select id="stu-agama" required class="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-white font-semibold">
+                ${['Islam', 'Kristen', 'Katolik', 'Hindu', 'Buddha', 'Konghucu'].map(ag => `
+                  <option value="${ag}" ${(stu?.agama || 'Islam') === ag ? 'selected' : ''}>${ag}</option>
+                `).join('')}
+              </select>
             </div>
             <div>
               <label class="block text-xs font-bold text-slate-700 mb-1">Ruang Ujian</label>
@@ -1266,6 +1309,7 @@
           nisn: document.getElementById('stu-nisn').value.trim(),
           nama: document.getElementById('stu-nama').value.trim(),
           kelas: document.getElementById('stu-kelas').value.trim(),
+          agama: document.getElementById('stu-agama').value,
           ruang: document.getElementById('stu-ruang').value.trim(),
           username: document.getElementById('stu-user').value.trim(),
           password: document.getElementById('stu-pass').value.trim()
@@ -1860,7 +1904,10 @@
                         <p class="font-bold text-slate-900 mt-0.5 whitespace-nowrap">${esc(sub.nama_mapel)}</p>
                         <p class="text-[11px] text-slate-500">Token: <strong class="font-mono">${esc(sub.token)}</strong> • ${sub.durasi_menit} Menit</p>
                       </td>
-                      <td class="py-2.5 px-3 font-bold text-slate-700">${esc(sub.kelas)}</td>
+                      <td class="py-2.5 px-3 font-bold text-slate-700">
+                        <div>${esc(sub.kelas)}</div>
+                        ${sub.agama && sub.agama !== 'Semua' ? `<span class="inline-block mt-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-bold">Agama: ${esc(sub.agama)}</span>` : ''}
+                      </td>
                       <td class="py-2.5 px-3 whitespace-nowrap text-xs">
                         <p class="font-semibold text-slate-800">${esc(sub.tanggal_ujian || '-')}</p>
                         <p class="text-slate-500">${esc(sub.jam_mulai || '00:00')} - ${esc(sub.jam_selesai || '23:59')}</p>
@@ -2049,6 +2096,20 @@
           </div>
 
           <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Target Peserta Berdasarkan Agama</label>
+            <select id="sub-agama" class="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold">
+              <option value="Semua" ${(!sub?.agama || sub?.agama === 'Semua') ? 'selected' : ''}>Semua Agama (Mata Pelajaran Umum)</option>
+              <option value="Islam" ${sub?.agama === 'Islam' ? 'selected' : ''}>Khusus Agama Islam</option>
+              <option value="Kristen" ${sub?.agama === 'Kristen' ? 'selected' : ''}>Khusus Agama Kristen</option>
+              <option value="Katolik" ${sub?.agama === 'Katolik' ? 'selected' : ''}>Khusus Agama Katolik</option>
+              <option value="Hindu" ${sub?.agama === 'Hindu' ? 'selected' : ''}>Khusus Agama Hindu</option>
+              <option value="Buddha" ${sub?.agama === 'Buddha' ? 'selected' : ''}>Khusus Agama Buddha</option>
+              <option value="Konghucu" ${sub?.agama === 'Konghucu' ? 'selected' : ''}>Khusus Agama Konghucu</option>
+            </select>
+            <p class="text-[11px] text-slate-500 mt-1">Pilih agama tertentu jika ujian ini adalah mata pelajaran Pendidikan Agama, agar soal hanya tampil di halaman siswa beragama sesuai.</p>
+          </div>
+
+          <div>
             <label class="block text-xs font-bold text-slate-700 mb-1.5">Checklist Kelas Target Ujian (Sesuai Data Siswa)</label>
             ${classOptions.length === 0 ? `
               <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs">
@@ -2191,6 +2252,17 @@
           if (opt && opt.dataset.kode) {
             document.getElementById('sub-kode').value = opt.dataset.kode;
             document.getElementById('sub-nama').value = opt.dataset.nama;
+            const namaLower = opt.dataset.nama.toLowerCase();
+            const agamaSel = document.getElementById('sub-agama');
+            if (agamaSel) {
+              if (namaLower.includes('islam') || namaLower.includes('pai')) agamaSel.value = 'Islam';
+              else if (namaLower.includes('kristen') || namaLower.includes('pak')) agamaSel.value = 'Kristen';
+              else if (namaLower.includes('katolik')) agamaSel.value = 'Katolik';
+              else if (namaLower.includes('hindu')) agamaSel.value = 'Hindu';
+              else if (namaLower.includes('buddha') || namaLower.includes('budha')) agamaSel.value = 'Buddha';
+              else if (namaLower.includes('konghucu')) agamaSel.value = 'Konghucu';
+              else agamaSel.value = 'Semua';
+            }
           } else {
             document.getElementById('sub-kode').value = '';
             document.getElementById('sub-nama').value = '';
@@ -2221,6 +2293,7 @@
           kode_mapel: document.getElementById('sub-kode').value.trim(),
           nama_mapel: document.getElementById('sub-nama').value.trim(),
           kelas: checkedClasses.join(', '),
+          agama: document.getElementById('sub-agama')?.value || 'Semua',
           tanggal_ujian: document.getElementById('sub-tgl').value,
           jam_mulai: document.getElementById('sub-mulai').value,
           jam_selesai: document.getElementById('sub-selesai').value,
@@ -3607,7 +3680,7 @@
             <div>
               <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700">Peserta Ujian</span>
               <h2 class="text-lg sm:text-xl font-extrabold text-slate-900 mt-1">${esc(state.user.nama)}</h2>
-              <p class="text-xs text-slate-500">NISN: <strong>${esc(state.user.nisn)}</strong> • Kelas: <strong>${esc(state.user.kelas)}</strong> • Ruang: <strong>${esc(state.user.ruang || '-')}</strong></p>
+              <p class="text-xs text-slate-500">NISN: <strong>${esc(state.user.nisn)}</strong> • Kelas: <strong>${esc(state.user.kelas)}</strong> • Agama: <strong>${esc(state.user.agama || 'Islam')}</strong> • Ruang: <strong>${esc(state.user.ruang || '-')}</strong></p>
             </div>
             <button id="stu-refresh-sched" class="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold hover:bg-slate-50 self-start sm:self-center">
               Refresh Data
@@ -4033,7 +4106,7 @@
       }
 
       root.innerHTML = `
-        <div class="min-h-screen flex flex-col no-select-exam">
+        <div translate="no" lang="en" class="notranslate min-h-screen flex flex-col no-select-exam">
           <header class="bg-slate-900 text-white px-4 sm:px-6 py-3 flex items-center justify-between gap-2 sticky top-0 z-30">
             <div class="min-w-0">
               <p class="text-[11px] text-slate-300 truncate">${esc(state.user.nama)} (${esc(state.user.kelas)})</p>
