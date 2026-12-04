@@ -5,11 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>CBT Promax — SMP Negeri 6 Muara Kaman</title>
   <link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22CBT%20Promax%20-%20SMP%20Negeri%206%20Muara%20Kaman%22%2C%22short_name%22%3A%22CBT%20Promax%22%2C%22start_url%22%3A%22.%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%23ffffff%22%2C%22theme_color%22%3A%22%230f172a%22%7D">
+  <link rel="preconnect" href="https://yadwleryrbcpoaybiydg.supabase.co" crossorigin>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://unpkg.com/lucide@latest" crossorigin="anonymous"></script>
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" crossorigin="anonymous"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js" crossorigin="anonymous"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/lucide@latest" defer crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer crossorigin="anonymous"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js" defer crossorigin="anonymous"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer crossorigin="anonymous"></script>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
   <style>
     * {
@@ -357,8 +359,81 @@
       remainingSeconds: 0,
       violations: 0,
       timerInterval: null,
-      antiCheatActive: false
+      antiCheatActive: false,
+      isSubmittingExam: false,
+      questionCacheBySubject: {}
     };
+
+    const SETTINGS_CACHE_KEY = 'cbt_promax_settings_cache_v1';
+    const QUESTIONS_CACHE_PREFIX = 'cbt_promax_qcache_';
+    const PENDING_SUBMIT_KEY = 'cbt_promax_pending_submissions_v1';
+
+    // Muat pengaturan dari cache lokal secara instan agar tampilan pertama 0ms tanpa menunggu jaringan
+    try {
+      const cachedSet = JSON.parse(localStorage.getItem(SETTINGS_CACHE_KEY) || 'null');
+      if (cachedSet && typeof cachedSet === 'object') {
+        state.settings = { ...defaultSettings, ...cachedSet };
+      }
+    } catch (_) {}
+
+    function setButtonLoading(btn, isLoading, loadingText = 'Memproses...') {
+      if (!btn) return;
+      if (isLoading) {
+        if (!btn.dataset.origHtml) btn.dataset.origHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.classList.add('opacity-70', 'cursor-not-allowed');
+        btn.innerHTML = `<span class="inline-flex items-center justify-center gap-2"><span class="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin"></span><span>${esc(loadingText)}</span></span>`;
+      } else {
+        btn.disabled = false;
+        btn.classList.remove('opacity-70', 'cursor-not-allowed');
+        if (btn.dataset.origHtml) btn.innerHTML = btn.dataset.origHtml;
+      }
+    }
+
+    async function retryAsync(fn, retries = 3, baseDelayMs = 400) {
+      let lastErr;
+      for (let attempt = 0; attempt <= retries; attempt++) {
+        try {
+          return await fn();
+        } catch (err) {
+          lastErr = err;
+          if (attempt === retries) break;
+          const jitter = Math.floor(Math.random() * 450);
+          await new Promise(r => setTimeout(r, baseDelayMs * Math.pow(2, attempt) + jitter));
+        }
+      }
+      throw lastErr;
+    }
+
+    function queuePendingSubmission(payload) {
+      try {
+        const list = JSON.parse(localStorage.getItem(PENDING_SUBMIT_KEY) || '[]');
+        const filtered = list.filter(x => !(x.student_id === payload.student_id && x.subject_id === payload.subject_id));
+        filtered.push(payload);
+        localStorage.setItem(PENDING_SUBMIT_KEY, JSON.stringify(filtered));
+      } catch (_) {}
+    }
+
+    async function flushPendingSubmissions() {
+      if (IS_PREVIEW || !supabase) return;
+      let list = [];
+      try { list = JSON.parse(localStorage.getItem(PENDING_SUBMIT_KEY) || '[]'); } catch (_) {}
+      if (!Array.isArray(list) || list.length === 0) return;
+
+      const remaining = [];
+      for (const item of list) {
+        try {
+          const { error } = await supabase.from('exam_results').upsert([item], { onConflict: 'student_id,subject_id' });
+          if (error) remaining.push(item);
+        } catch (_) {
+          remaining.push(item);
+        }
+      }
+      try {
+        if (remaining.length === 0) localStorage.removeItem(PENDING_SUBMIT_KEY);
+        else localStorage.setItem(PENDING_SUBMIT_KEY, JSON.stringify(remaining));
+      } catch (_) {}
+    }
 
     // =========================================================================
     // UTILITAS UMUM, NORMALISASI PENUGASAN GURU, TOAST & MODAL
@@ -523,7 +598,10 @@
       }
       try {
         const { data } = await supabase.from('app_settings').select('*').eq('id', 1).maybeSingle();
-        if (data) state.settings = { ...defaultSettings, ...data };
+        if (data) {
+          state.settings = { ...defaultSettings, ...data };
+          try { localStorage.setItem(SETTINGS_CACHE_KEY, JSON.stringify(state.settings)); } catch (_) {}
+        }
       } catch (_) {}
     }
 
@@ -548,7 +626,10 @@
           supabase.from('questions').select('*').order('nomor', { ascending: true }),
           supabase.from('exam_results').select('*').order('waktu_selesai', { ascending: false })
         ]);
-        if (setRes.data) state.settings = { ...defaultSettings, ...setRes.data };
+        if (setRes.data) {
+          state.settings = { ...defaultSettings, ...setRes.data };
+          try { localStorage.setItem(SETTINGS_CACHE_KEY, JSON.stringify(state.settings)); } catch (_) {}
+        }
         state.teachers = teaRes.data || [];
         state.master_subjects = msRes.data || [];
         state.subjects = subRes.data || [];
@@ -560,6 +641,28 @@
       }
     }
 
+    async function prefetchQuestionsForSubject(subjectId) {
+      if (!subjectId) return [];
+      if (IS_PREVIEW) {
+        const qs = previewStore.questions.filter(q => q.subject_id === subjectId);
+        state.questionCacheBySubject[subjectId] = qs;
+        return qs;
+      }
+      try {
+        const { data, error } = await supabase
+          .from('questions')
+          .select('id, subject_id, nomor, tipe_soal, pertanyaan, gambar, opsi_data, kunci_jawaban, bobot')
+          .eq('subject_id', subjectId)
+          .order('nomor', { ascending: true });
+        if (!error && Array.isArray(data)) {
+          state.questionCacheBySubject[subjectId] = data;
+          try { sessionStorage.setItem(QUESTIONS_CACHE_PREFIX + subjectId, JSON.stringify(data)); } catch (_) {}
+          return data;
+        }
+      } catch (_) {}
+      return state.questionCacheBySubject[subjectId] || [];
+    }
+
     async function loadStudentPortalData() {
       if (IS_PREVIEW) {
         state.settings = { ...previewStore.settings };
@@ -569,14 +672,25 @@
         return;
       }
       try {
-        const [setRes, subRes, resRes] = await Promise.all([
-          supabase.from('app_settings').select('*').eq('id', 1).maybeSingle(),
-          supabase.from('subjects').select('*').eq('is_active', true),
-          supabase.from('exam_results').select('*').eq('student_id', state.user.id)
+        await flushPendingSubmissions();
+        const [subRes, resRes] = await Promise.all([
+          supabase
+            .from('subjects')
+            .select('id, kode_mapel, nama_mapel, kelas, agama, tanggal_ujian, jam_mulai, jam_selesai, durasi_menit, token, batas_pelanggaran, acak_soal, acak_opsi, is_active, selected_question_ids')
+            .eq('is_active', true),
+          supabase
+            .from('exam_results')
+            .select('id, student_id, subject_id, skor_objektif, skor_uraian, nilai_akhir, pelanggaran, status, waktu_selesai')
+            .eq('student_id', state.user.id)
         ]);
-        if (setRes.data) state.settings = { ...defaultSettings, ...setRes.data };
         state.subjects = subRes.data || [];
         state.exam_results = resRes.data || [];
+
+        // Pre-fetch soal di latar belakang untuk jadwal yang relevan agar saat klik "Mulai Ujian" terbuka 0ms!
+        const relevantSubs = state.subjects.filter(isScheduleVisibleForStudent);
+        relevantSubs.forEach((s, idx) => {
+          setTimeout(() => { prefetchQuestionsForSubject(s.id); }, idx * 250);
+        });
       } catch (err) {
         showToast('Gagal memuat jadwal ujian: ' + err.message, 'error');
       }
@@ -651,7 +765,7 @@
     // =========================================================================
     // AUTENTIKASI HYBRID (ADMIN, GURU, SISWA)
     // =========================================================================
-    async function handleLogin(usernameInput, passwordInput) {
+    async function handleLogin(usernameInput, passwordInput, submitBtn = null) {
       const u = (usernameInput || '').trim();
       const p = (passwordInput || '').trim();
       if (!u || !p) {
@@ -659,42 +773,44 @@
         return;
       }
 
-      if (IS_PREVIEW) {
-        if (u.toLowerCase() === 'admin' && p === 'admincbt') {
-          state.role = 'admin';
-          state.user = { email: ADMIN_AUTH_EMAIL, name: 'Administrator CBT' };
-          await loadAllAdminData();
-          renderApp();
-          showToast('Berhasil masuk sebagai Admin (Mode Preview).', 'success');
-          return;
-        }
-        const foundTeacher = previewStore.teachers.find(
-          t => ((t.username && t.username.toLowerCase() === u.toLowerCase()) || (t.nip && t.nip === u)) && t.password === p
-        );
-        if (foundTeacher) {
-          state.role = 'teacher';
-          state.user = { ...foundTeacher };
-          await loadAllAdminData();
-          renderApp();
-          showToast(`Selamat datang, ${foundTeacher.nama}!`, 'success');
-          return;
-        }
-        const foundStu = previewStore.students.find(
-          s => (s.username.toLowerCase() === u.toLowerCase() || s.nisn === u) && s.password === p
-        );
-        if (foundStu) {
-          state.role = 'student';
-          state.user = { ...foundStu };
-          await loadStudentPortalData();
-          renderApp();
-          showToast(`Selamat datang, ${foundStu.nama}!`, 'success');
-          return;
-        }
-        showToast('Username atau Password tidak sesuai!', 'error');
-        return;
-      }
+      setButtonLoading(submitBtn, true, 'Memverifikasi...');
 
       try {
+        if (IS_PREVIEW) {
+          if (u.toLowerCase() === 'admin' && p === 'admincbt') {
+            state.role = 'admin';
+            state.user = { email: ADMIN_AUTH_EMAIL, name: 'Administrator CBT' };
+            await loadAllAdminData();
+            renderApp();
+            showToast('Berhasil masuk sebagai Admin (Mode Preview).', 'success');
+            return;
+          }
+          const foundTeacher = previewStore.teachers.find(
+            t => ((t.username && t.username.toLowerCase() === u.toLowerCase()) || (t.nip && t.nip === u)) && t.password === p
+          );
+          if (foundTeacher) {
+            state.role = 'teacher';
+            state.user = { ...foundTeacher };
+            await loadAllAdminData();
+            renderApp();
+            showToast(`Selamat datang, ${foundTeacher.nama}!`, 'success');
+            return;
+          }
+          const foundStu = previewStore.students.find(
+            s => (s.username.toLowerCase() === u.toLowerCase() || s.nisn === u) && s.password === p
+          );
+          if (foundStu) {
+            state.role = 'student';
+            state.user = { ...foundStu };
+            await loadStudentPortalData();
+            renderApp();
+            showToast(`Selamat datang, ${foundStu.nama}!`, 'success');
+            return;
+          }
+          showToast('Username atau Password tidak sesuai!', 'error');
+          return;
+        }
+
         const isLikelyAdmin = u.toLowerCase() === 'admin' || u.includes('@');
         if (isLikelyAdmin) {
           const emailTarget = u.includes('@') ? u : ADMIN_AUTH_EMAIL;
@@ -712,42 +828,46 @@
           }
         }
 
-        const { data: teaData } = await supabase
-          .from('teachers')
-          .select('*')
-          .or(`username.eq.${u},nip.eq.${u}`)
-          .eq('password', p)
-          .maybeSingle();
+        // Jalankan pencarian akun Siswa & Guru secara PARALEL (1 round-trip, bukan berurutan)
+        const [stuRes, teaRes] = await Promise.all([
+          supabase
+            .from('students')
+            .select('id, nisn, nama, kelas, agama, ruang, username')
+            .or(`username.eq.${u},nisn.eq.${u}`)
+            .eq('password', p)
+            .maybeSingle(),
+          supabase
+            .from('teachers')
+            .select('id, nip, nama, mapel_ampu, kelas_ampu, assignments, username')
+            .or(`username.eq.${u},nip.eq.${u}`)
+            .eq('password', p)
+            .maybeSingle()
+        ]);
 
-        if (teaData) {
-          state.role = 'teacher';
-          state.user = teaData;
-          await loadAllAdminData();
-          renderApp();
-          showToast(`Selamat datang, ${teaData.nama}!`, 'success');
-          return;
-        }
-
-        const { data: stuData, error: stuErr } = await supabase
-          .from('students')
-          .select('*')
-          .or(`username.eq.${u},nisn.eq.${u}`)
-          .eq('password', p)
-          .maybeSingle();
-
-        if (stuErr) throw stuErr;
-        if (stuData) {
+        if (stuRes.data) {
           state.role = 'student';
-          state.user = stuData;
+          state.user = stuRes.data;
           await loadStudentPortalData();
           renderApp();
-          showToast(`Selamat datang, ${stuData.nama}!`, 'success');
+          showToast(`Selamat datang, ${stuRes.data.nama}!`, 'success');
           return;
         }
 
+        if (teaRes.data) {
+          state.role = 'teacher';
+          state.user = teaRes.data;
+          await loadAllAdminData();
+          renderApp();
+          showToast(`Selamat datang, ${teaRes.data.nama}!`, 'success');
+          return;
+        }
+
+        if (stuRes.error) throw stuRes.error;
         showToast('Username atau Password salah!', 'error');
       } catch (err) {
         showToast('Terjadi kesalahan login: ' + err.message, 'error');
+      } finally {
+        setButtonLoading(submitBtn, false);
       }
     }
 
@@ -821,9 +941,11 @@
 
       document.getElementById('login-form').onsubmit = (e) => {
         e.preventDefault();
+        const submitBtn = e.target.querySelector('button[type="submit"]');
         handleLogin(
           document.getElementById('login-username').value,
-          document.getElementById('login-password').value
+          document.getElementById('login-password').value,
+          submitBtn
         );
       };
     }
@@ -4313,8 +4435,10 @@
           showToast('Token ujian tidak valid!', 'error');
           return;
         }
-        closeModal();
+        const submitBtn = e.target.querySelector('button[type="submit"]');
+        setButtonLoading(submitBtn, true, 'Menyiapkan Soal...');
         await startStudentExam(sub);
+        setButtonLoading(submitBtn, false);
       };
     }
 
@@ -4323,12 +4447,30 @@
       if (IS_PREVIEW) {
         rawQuestions = previewStore.questions.filter(q => q.subject_id === sub.id);
       } else {
-        const { data, error } = await supabase.from('questions').select('*').eq('subject_id', sub.id).order('nomor', { ascending: true });
-        if (error) {
-          showToast('Gagal memuat soal ujian: ' + error.message, 'error');
-          return;
+        // 1. Cek cache memori / sessionStorage terlebih dahulu (0ms untuk 250 siswa serentak!)
+        let cached = state.questionCacheBySubject[sub.id];
+        if (!Array.isArray(cached) || cached.length === 0) {
+          try {
+            cached = JSON.parse(sessionStorage.getItem(QUESTIONS_CACHE_PREFIX + sub.id) || 'null');
+          } catch (_) {}
         }
-        rawQuestions = data || [];
+
+        if (Array.isArray(cached) && cached.length > 0) {
+          rawQuestions = cached;
+        } else {
+          const { data, error } = await supabase
+            .from('questions')
+            .select('id, subject_id, nomor, tipe_soal, pertanyaan, gambar, opsi_data, kunci_jawaban, bobot')
+            .eq('subject_id', sub.id)
+            .order('nomor', { ascending: true });
+          if (error) {
+            showToast('Gagal memuat soal ujian: ' + error.message, 'error');
+            return;
+          }
+          rawQuestions = data || [];
+          state.questionCacheBySubject[sub.id] = rawQuestions;
+          try { sessionStorage.setItem(QUESTIONS_CACHE_PREFIX + sub.id, JSON.stringify(rawQuestions)); } catch (_) {}
+        }
       }
 
       if (Array.isArray(sub.selected_question_ids) && sub.selected_question_ids.length > 0) {
@@ -4344,6 +4486,8 @@
         showToast('Soal ujian belum tersedia untuk mata pelajaran ini. Hubungi pengawas/guru.', 'warning');
         return;
       }
+
+      closeModal();
 
       let preparedQuestions = rawQuestions.map(q => {
         const copyQ = JSON.parse(JSON.stringify(q));
@@ -4375,17 +4519,32 @@
       state.currentQIndex = 0;
       state.remainingSeconds = savedDraft?.remainingSeconds || (sub.durasi_menit * 60);
       state.violations = savedDraft?.violations || 0;
+      state.isSubmittingExam = false;
 
+      // Langsung buka layar ujian tanpa memblokir siswa menunggu jaringan!
+      try {
+        if (document.documentElement.requestFullscreen) {
+          document.documentElement.requestFullscreen().catch(() => {});
+        }
+      } catch (_) {}
+
+      enableAntiCheat();
+      startExamTimer();
+      renderExamRoomView();
+
+      // Sinkron status 'mengerjakan' di latar belakang dengan random jitter (0-1800ms) agar 250 siswa tidak menumpuk di 1 detik yang sama
       if (!IS_PREVIEW && supabase) {
-        try {
-          await supabase.from('exam_results').upsert([{
+        const jitterDelay = Math.floor(Math.random() * 1800);
+        setTimeout(() => {
+          if (!state.activeExam || state.activeExam.id !== sub.id) return;
+          supabase.from('exam_results').upsert([{
             student_id: state.user.id,
             subject_id: sub.id,
             jawaban_siswa: state.examAnswers,
             pelanggaran: state.violations,
             status: 'mengerjakan'
-          }], { onConflict: 'student_id,subject_id' });
-        } catch (_) {}
+          }], { onConflict: 'student_id,subject_id' }).then(() => {}).catch(() => {});
+        }, jitterDelay);
       } else if (IS_PREVIEW) {
         const existingIdx = previewStore.exam_results.findIndex(r => r.student_id === state.user.id && r.subject_id === sub.id);
         if (existingIdx === -1) {
@@ -4399,16 +4558,6 @@
           });
         }
       }
-
-      try {
-        if (document.documentElement.requestFullscreen) {
-          await document.documentElement.requestFullscreen().catch(() => {});
-        }
-      } catch (_) {}
-
-      enableAntiCheat();
-      startExamTimer();
-      renderExamRoomView();
     }
 
     function saveExamDraftToLocal() {
@@ -4765,7 +4914,8 @@
     }
 
     async function submitStudentExam(isForced = false, reason = '') {
-      if (!state.activeExam) return;
+      if (!state.activeExam || state.isSubmittingExam) return;
+      state.isSubmittingExam = true;
       const sub = state.activeExam;
       clearInterval(state.timerInterval);
       disableAntiCheat();
@@ -4814,24 +4964,51 @@
         waktu_selesai: new Date().toISOString()
       };
 
+      // Optimistic UI: Langsung perbarui state lokal & tutup ruang ujian dalam <50ms tanpa membuat siswa menunggu!
+      localStorage.removeItem(`cbt_promax_${state.user.id}_${sub.id}`);
+      state.activeExam = null;
+
+      const existingLocalIdx = state.exam_results.findIndex(r => r.subject_id === sub.id);
+      if (existingLocalIdx > -1) {
+        state.exam_results[existingLocalIdx] = { ...state.exam_results[existingLocalIdx], ...resultPayload };
+      } else {
+        state.exam_results.unshift({ id: 'local-' + Date.now(), ...resultPayload });
+      }
+
+      renderStudentShell();
+      showToast(
+        isForced
+          ? `Ujian dihentikan otomatis: ${reason}`
+          : 'Jawaban selesai dikerjakan! Menyinkronkan nilai ke server...',
+        isForced ? 'warning' : 'success'
+      );
+
       try {
         if (IS_PREVIEW) {
           const idx = previewStore.exam_results.findIndex(r => r.student_id === state.user.id && r.subject_id === sub.id);
           if (idx > -1) previewStore.exam_results[idx] = { ...previewStore.exam_results[idx], ...resultPayload };
           else previewStore.exam_results.push({ id: 'res-' + Date.now(), ...resultPayload });
         } else {
-          const { error } = await supabase.from('exam_results').upsert([resultPayload], { onConflict: 'student_id,subject_id' });
-          if (error) throw error;
+          // Simpan ke antrean lokal terlebih dahulu agar 100% aman meski jaringan padat
+          queuePendingSubmission(resultPayload);
+          await retryAsync(async () => {
+            const { error } = await supabase.from('exam_results').upsert([resultPayload], { onConflict: 'student_id,subject_id' });
+            if (error) throw error;
+          }, 3, 500);
+          // Hapus dari antrean jika sudah sukses tersimpan di Supabase
+          try {
+            const list = JSON.parse(localStorage.getItem(PENDING_SUBMIT_KEY) || '[]');
+            const cleaned = list.filter(x => !(x.student_id === resultPayload.student_id && x.subject_id === resultPayload.subject_id));
+            if (cleaned.length === 0) localStorage.removeItem(PENDING_SUBMIT_KEY);
+            else localStorage.setItem(PENDING_SUBMIT_KEY, JSON.stringify(cleaned));
+          } catch (_) {}
+          showToast('Nilai ujian telah tersimpan permanen di server.', 'success');
         }
       } catch (err) {
-        showToast('Gagal mengirim jawaban ke server: ' + err.message, 'error');
+        showToast('Jaringan sibuk, jawaban tersimpan aman di perangkat & akan otomatis terkirim ulang.', 'warning');
+      } finally {
+        state.isSubmittingExam = false;
       }
-
-      localStorage.removeItem(`cbt_promax_${state.user.id}_${sub.id}`);
-      state.activeExam = null;
-      await loadStudentPortalData();
-      renderStudentShell();
-      showToast(isForced ? `Ujian dihentikan otomatis: ${reason}` : 'Jawaban ujian berhasil dikumpulkan!', isForced ? 'warning' : 'success');
     }
 
     // =========================================================================
@@ -4849,16 +5026,23 @@
     }
 
     (async function initApp() {
-      await loadSettingsOnly();
+      // 1. Render halaman login secara INSTAN (0ms) tanpa menunggu respon jaringan
+      renderApp();
+
+      // 2. Sinkronisasi pengaturan & cek sesi admin di latar belakang
+      loadSettingsOnly().then(() => {
+        if (!state.role) renderApp();
+      });
+
       if (!IS_PREVIEW && supabase) {
         const { data } = await supabase.auth.getSession();
         if (data?.session?.user) {
           state.role = 'admin';
           state.user = data.session.user;
           await loadAllAdminData();
+          renderApp();
         }
       }
-      renderApp();
     })();
   </script>
 </body>
