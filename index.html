@@ -4500,6 +4500,18 @@
           copyQ._shuffledOptions = ['A', 'B', 'C', 'D']
             .filter(k => copyQ.opsi_data && copyQ.opsi_data[k])
             .map(k => ({ key: k, text: copyQ.opsi_data[k] }));
+        } else if (copyQ.tipe_soal === 'MENJODOHKAN') {
+          const kananRaw = Array.isArray(copyQ.opsi_data?.kanan) ? [...copyQ.opsi_data.kanan] : [];
+          if (sub.acak_opsi && kananRaw.length > 1) {
+            let shuffledKanan = shuffleArray(kananRaw);
+            // Pastikan hasil acakan tidak sama persis dengan urutan kunci sejajar (jika lebih dari 1 item)
+            if (JSON.stringify(shuffledKanan) === JSON.stringify(kananRaw)) {
+              shuffledKanan = [...kananRaw.slice(1), kananRaw[0]];
+            }
+            copyQ._shuffledKanan = shuffledKanan;
+          } else {
+            copyQ._shuffledKanan = kananRaw;
+          }
         }
         return copyQ;
       });
@@ -4739,7 +4751,7 @@
         `;
       } else if (q.tipe_soal === 'MENJODOHKAN') {
         const kiriList = q.opsi_data?.kiri || [];
-        const kananList = q.opsi_data?.kanan || [];
+        const kananList = Array.isArray(q._shuffledKanan) ? q._shuffledKanan : (q.opsi_data?.kanan || []);
         const currentMap = (ans && typeof ans === 'object') ? ans : {};
         answerInputHtml = `
           <div class="space-y-3">
