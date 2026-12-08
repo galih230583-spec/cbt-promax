@@ -351,6 +351,8 @@
       selectedSubjectFilter: '',
       selectedClassFilter: '',
       selectedPrintType: 'nilai',
+      bankQuestionsDisplayLimit: 100,
+      bankQuestionsSearch: '',
       activeExam: null,
       examQuestions: [],
       examAnswers: {},
@@ -624,14 +626,34 @@
         return;
       }
       try {
-        const [setRes, teaRes, msRes, subRes, stuRes, qRes, resRes] = await Promise.all([
+        // Ambil semua soal bertahap (batch 1000 baris) agar menampung >1000 soal tanpa terpotong limit default API
+        const fetchAllQuestionsPaginated = async () => {
+          let allRows = [];
+          let from = 0;
+          const step = 1000;
+          while (true) {
+            const { data, error } = await supabase
+              .from('questions')
+              .select('*')
+              .order('nomor', { ascending: true })
+              .range(from, from + step - 1);
+            if (error) throw error;
+            if (!data || data.length === 0) break;
+            allRows = allRows.concat(data);
+            if (data.length < step) break;
+            from += step;
+          }
+          return allRows;
+        };
+
+        const [setRes, teaRes, msRes, subRes, stuRes, allQuestions, resRes] = await Promise.all([
           supabase.from('app_settings').select('*').eq('id', 1).maybeSingle(),
           supabase.from('teachers').select('*').order('nama', { ascending: true }),
           supabase.from('master_subjects').select('*').order('nama_mapel', { ascending: true }),
           supabase.from('subjects').select('*').order('created_at', { ascending: false }),
-          supabase.from('students').select('*').order('kelas', { ascending: true }).order('nama', { ascending: true }),
-          supabase.from('questions').select('*').order('nomor', { ascending: true }),
-          supabase.from('exam_results').select('*').order('waktu_selesai', { ascending: false })
+          supabase.from('students').select('*').order('kelas', { ascending: true }).order('nama', { ascending: true }).range(0, 4999),
+          fetchAllQuestionsPaginated(),
+          supabase.from('exam_results').select('*').order('waktu_selesai', { ascending: false }).range(0, 4999)
         ]);
         if (setRes.data) {
           state.settings = { ...defaultSettings, ...setRes.data };
@@ -641,7 +663,7 @@
         state.master_subjects = msRes.data || [];
         state.subjects = subRes.data || [];
         state.students = stuRes.data || [];
-        state.questions = qRes.data || [];
+        state.questions = allQuestions || [];
         state.exam_results = resRes.data || [];
       } catch (err) {
         showToast('Gagal memuat data dari Supabase: ' + err.message, 'error');
@@ -656,15 +678,26 @@
         return qs;
       }
       try {
-        const { data, error } = await supabase
-          .from('questions')
-          .select('id, subject_id, nomor, tipe_soal, pertanyaan, gambar, opsi_data, kunci_jawaban, bobot')
-          .eq('subject_id', subjectId)
-          .order('nomor', { ascending: true });
-        if (!error && Array.isArray(data)) {
-          state.questionCacheBySubject[subjectId] = data;
-          try { sessionStorage.setItem(QUESTIONS_CACHE_PREFIX + subjectId, JSON.stringify(data)); } catch (_) {}
-          return data;
+        let allRows = [];
+        let from = 0;
+        const step = 1000;
+        while (true) {
+          const { data, error } = await supabase
+            .from('questions')
+            .select('id, subject_id, nomor, tipe_soal, pertanyaan, gambar, opsi_data, kunci_jawaban, bobot')
+            .eq('subject_id', subjectId)
+            .order('nomor', { ascending: true })
+            .range(from, from + step - 1);
+          if (error) break;
+          if (!data || data.length === 0) break;
+          allRows = allRows.concat(data);
+          if (data.length < step) break;
+          from += step;
+        }
+        if (allRows.length > 0) {
+          state.questionCacheBySubject[subjectId] = allRows;
+          try { sessionStorage.setItem(QUESTIONS_CACHE_PREFIX + subjectId, JSON.stringify(allRows)); } catch (_) {}
+          return allRows;
         }
       } catch (_) {}
       return state.questionCacheBySubject[subjectId] || [];
@@ -1179,8 +1212,8 @@
               <span class="text-xs font-bold text-slate-500">Total Bank Soal</span>
               <div class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center"><i data-lucide="file-question" class="w-4 h-4"></i></div>
             </div>
-            <p class="text-2xl sm:text-3xl font-extrabold text-slate-900">${scopedQuestionsCount}</p>
-            <p class="text-[11px] text-slate-400 mt-1">5 tipe soal siap uji</p>
+            <p class="text-2xl sm:text-3xl font-extrabold text-slate-900">${scopedQuestionsCount.toLocaleString('id-ID')}</p>
+            <p class="text-[11px] text-slate-400 mt-1">Kapasitas &gt;1.000+ soal aktif</p>
           </div>
         </div>
 
@@ -2521,39 +2554,95 @@
 
     function openSelectQuestionsForScheduleModal(sub) {
       if (!sub) return;
-      const bankQs = state.questions.filter(q => q.subject_id === sub.id).sort((a, b) => a.nomor - b.nomor);
+      const kodeVal = (sub.kode_mapel || '').trim().toLowerCase();
+      const namaVal = (sub.nama_mapel || '').trim().toLowerCase();
+      const matchingSubs = state.subjects.filter(s =>
+        s.id === sub.id ||
+        (kodeVal && (s.kode_mapel || '').trim().toLowerCase() === kodeVal) ||
+        (namaVal && (s.nama_mapel || '').trim().toLowerCase() === namaVal)
+      );
+      const subMap = new Map(matchingSubs.map(s => [s.id, s]));
+      const bankQs = state.questions
+        .filter(q => subMap.has(q.subject_id))
+        .sort((a, b) => a.nomor - b.nomor);
+
       const currentSelected = new Set(
         Array.isArray(sub.selected_question_ids) && sub.selected_question_ids.length > 0
           ? sub.selected_question_ids
           : bankQs.map(q => q.id)
       );
 
-      openModal(`Seleksi Soal Ujian — ${sub.nama_mapel}`, `
+      // Kelompokkan soal berdasarkan Mapel & Kelas asal di Bank Soal
+      const groupsMap = new Map();
+      bankQs.forEach(q => {
+        const ownerSub = subMap.get(q.subject_id) || sub;
+        const groupKey = `${ownerSub.nama_mapel}__${ownerSub.kelas || 'Umum'}`;
+        if (!groupsMap.has(groupKey)) {
+          groupsMap.set(groupKey, {
+            key: groupKey,
+            mapel: ownerSub.nama_mapel,
+            kode: ownerSub.kode_mapel,
+            kelas: ownerSub.kelas || 'Semua Kelas',
+            items: []
+          });
+        }
+        groupsMap.get(groupKey).items.push(q);
+      });
+      const questionGroups = Array.from(groupsMap.values());
+
+      openModal(`Seleksi Soal Ujian — ${sub.nama_mapel} (Target: ${sub.kelas})`, `
         <div class="space-y-3 text-sm">
-          <div class="flex items-center justify-between bg-slate-50 p-3 rounded-xl border border-slate-200">
-            <span class="text-xs font-bold text-slate-700">Total Bank Soal: ${bankQs.length} Butir</span>
-            <div class="flex gap-2">
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
+            <div>
+              <span class="text-xs font-extrabold text-slate-800 block">Total Bank Soal Tersedia: ${bankQs.length} Butir</span>
+              <span class="text-[11px] text-slate-500">Terpilih: <strong id="sched-q-selected-counter" class="text-blue-700">${currentSelected.size}</strong> butir soal</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <select id="sched-q-class-filter" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold">
+                <option value="">Semua Kelas/Kelompok (${questionGroups.length})</option>
+                ${questionGroups.map(g => `<option value="${esc(g.key)}">${esc(g.mapel)} — Kelas ${esc(g.kelas)} (${g.items.length})</option>`).join('')}
+              </select>
               <button type="button" id="sel-all-q-btn" class="text-xs font-bold text-blue-600 hover:underline">Pilih Semua</button>
               <span class="text-slate-300">|</span>
               <button type="button" id="unsel-all-q-btn" class="text-xs font-bold text-slate-500 hover:underline">Kosongkan</button>
             </div>
           </div>
 
-          <div class="max-h-72 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl">
-            ${bankQs.length === 0 ? `
-              <p class="p-6 text-center text-xs text-slate-400">Belum ada soal di Bank Soal untuk mata pelajaran ini.</p>
-            ` : bankQs.map(q => `
-              <label class="flex items-start gap-3 p-3 hover:bg-slate-50 cursor-pointer">
-                <input type="checkbox" class="sched-q-check mt-0.5 rounded" value="${q.id}" ${currentSelected.has(q.id) ? 'checked' : ''} />
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-2">
-                    <span class="text-xs font-extrabold text-slate-900">No. ${q.nomor}</span>
-                    <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700">${esc(q.tipe_soal)}</span>
-                    <span class="text-[11px] text-slate-400">Bobot: ${q.bobot}</span>
+          <div id="sched-q-groups-container" class="max-h-80 overflow-y-auto space-y-3 pr-1">
+            ${questionGroups.length === 0 ? `
+              <p class="p-6 text-center text-xs text-slate-400 border border-slate-200 rounded-xl">Belum ada soal di Bank Soal untuk mata pelajaran ini.</p>
+            ` : questionGroups.map((grp, gIdx) => `
+              <div class="sched-q-group-box border border-slate-200 rounded-xl overflow-hidden bg-white" data-group-key="${esc(grp.key)}">
+                <div class="px-3.5 py-2.5 bg-slate-100/90 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="px-2 py-0.5 rounded bg-slate-900 text-white text-[10px] font-extrabold">${esc(grp.kode)}</span>
+                    <span class="text-xs font-extrabold text-slate-900">${esc(grp.mapel)}</span>
+                    <span class="px-2 py-0.5 rounded bg-blue-600 text-white text-[10px] font-extrabold">Kelas: ${esc(grp.kelas)}</span>
+                    <span class="text-[11px] font-semibold text-slate-500">(${grp.items.length} Soal)</span>
                   </div>
-                  <p class="text-xs text-slate-700 mt-1 line-clamp-2">${esc(q.pertanyaan)}</p>
+                  <div class="flex items-center gap-2 text-[11px] font-bold">
+                    <button type="button" class="grp-sel-all-btn text-blue-700 hover:underline" data-grp-idx="${gIdx}">Pilih Kelas Ini</button>
+                    <span class="text-slate-300">|</span>
+                    <button type="button" class="grp-unsel-all-btn text-slate-500 hover:underline" data-grp-idx="${gIdx}">Batal</button>
+                  </div>
                 </div>
-              </label>
+                <div class="divide-y divide-slate-100">
+                  ${grp.items.map(q => `
+                    <label class="flex items-start gap-3 p-3 hover:bg-slate-50 cursor-pointer">
+                      <input type="checkbox" class="sched-q-check grp-q-item-${gIdx} mt-0.5 rounded" value="${q.id}" ${currentSelected.has(q.id) ? 'checked' : ''} />
+                      <div class="min-w-0 flex-1">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          <span class="text-xs font-extrabold text-slate-900">No. ${q.nomor}</span>
+                          <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700">${esc(q.tipe_soal)}</span>
+                          <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">${esc(grp.mapel)} • ${esc(grp.kelas)}</span>
+                          <span class="text-[11px] text-slate-400">Bobot: ${q.bobot}</span>
+                        </div>
+                        <p class="text-xs text-slate-700 mt-1 line-clamp-2">${esc(q.pertanyaan)}</p>
+                      </div>
+                    </label>
+                  `).join('')}
+                </div>
+              </div>
             `).join('')}
           </div>
 
@@ -2564,8 +2653,44 @@
         </div>
       `, 'max-w-2xl');
 
-      document.getElementById('sel-all-q-btn').onclick = () => document.querySelectorAll('.sched-q-check').forEach(c => c.checked = true);
-      document.getElementById('unsel-all-q-btn').onclick = () => document.querySelectorAll('.sched-q-check').forEach(c => c.checked = false);
+      const updateSelectedCounter = () => {
+        const cntEl = document.getElementById('sched-q-selected-counter');
+        if (cntEl) cntEl.textContent = document.querySelectorAll('.sched-q-check:checked').length;
+      };
+
+      document.querySelectorAll('.sched-q-check').forEach(cb => {
+        cb.onchange = updateSelectedCounter;
+      });
+
+      document.getElementById('sched-q-class-filter').onchange = (e) => {
+        const val = e.target.value;
+        document.querySelectorAll('.sched-q-group-box').forEach(box => {
+          box.classList.toggle('hidden', Boolean(val) && box.dataset.groupKey !== val);
+        });
+      };
+
+      document.querySelectorAll('.grp-sel-all-btn').forEach(btn => {
+        btn.onclick = () => {
+          document.querySelectorAll(`.grp-q-item-${btn.dataset.grpIdx}`).forEach(c => c.checked = true);
+          updateSelectedCounter();
+        };
+      });
+
+      document.querySelectorAll('.grp-unsel-all-btn').forEach(btn => {
+        btn.onclick = () => {
+          document.querySelectorAll(`.grp-q-item-${btn.dataset.grpIdx}`).forEach(c => c.checked = false);
+          updateSelectedCounter();
+        };
+      });
+
+      document.getElementById('sel-all-q-btn').onclick = () => {
+        document.querySelectorAll('.sched-q-check').forEach(c => c.checked = true);
+        updateSelectedCounter();
+      };
+      document.getElementById('unsel-all-q-btn').onclick = () => {
+        document.querySelectorAll('.sched-q-check').forEach(c => c.checked = false);
+        updateSelectedCounter();
+      };
 
       document.getElementById('save-sched-q-btn').onclick = async () => {
         const chosen = Array.from(document.querySelectorAll('.sched-q-check:checked')).map(c => c.value);
@@ -2670,7 +2795,7 @@
           <div class="grid grid-cols-3 gap-2.5">
             <div>
               <label class="block text-xs font-bold text-slate-700 mb-1">Durasi (Menit)</label>
-              <input type="number" id="sub-durasi" required min="5" max="300" value="${sub?.durasi_menit || 60}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+              <input type="number" id="sub-durasi" required min="5" max="600" value="${sub?.durasi_menit || 60}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
             </div>
             <div>
               <label class="block text-xs font-bold text-slate-700 mb-1">Token Ujian</label>
@@ -2711,6 +2836,7 @@
         if (!wrap) return;
         const kodeVal = document.getElementById('sub-kode').value.trim().toLowerCase();
         const namaVal = document.getElementById('sub-nama').value.trim().toLowerCase();
+        const checkedClasses = Array.from(document.querySelectorAll('.sub-kelas-check:checked')).map(cb => cb.value);
 
         if (!kodeVal && !namaVal) {
           wrap.classList.add('hidden');
@@ -2718,15 +2844,17 @@
           return;
         }
 
-        const matchingSubIds = new Set(
-          state.subjects
-            .filter(s => (kodeVal && s.kode_mapel.toLowerCase() === kodeVal) || (namaVal && s.nama_mapel.toLowerCase() === namaVal))
-            .map(s => s.id)
+        const matchingSubs = state.subjects.filter(s =>
+          (kodeVal && (s.kode_mapel || '').trim().toLowerCase() === kodeVal) ||
+          (namaVal && (s.nama_mapel || '').trim().toLowerCase() === namaVal)
         );
-        if (sub?.id) matchingSubIds.add(sub.id);
+        const subMetaMap = new Map(matchingSubs.map(s => [s.id, s]));
+        if (sub?.id && !subMetaMap.has(sub.id)) {
+          subMetaMap.set(sub.id, sub);
+        }
 
         const availableQs = state.questions
-          .filter(q => matchingSubIds.has(q.subject_id))
+          .filter(q => subMetaMap.has(q.subject_id))
           .sort((a, b) => a.nomor - b.nomor);
 
         wrap.classList.remove('hidden');
@@ -2739,34 +2867,130 @@
           return;
         }
 
+        // Kelompokkan soal berdasarkan Kelas & Mata Pelajaran asal
+        const groupsMap = new Map();
+        availableQs.forEach(q => {
+          const ownerSub = subMetaMap.get(q.subject_id) || {
+            nama_mapel: document.getElementById('sub-nama').value.trim() || 'Mapel',
+            kode_mapel: document.getElementById('sub-kode').value.trim() || '-',
+            kelas: checkedClasses.join(', ') || 'Umum'
+          };
+          const groupKey = `${ownerSub.nama_mapel}__${ownerSub.kelas || 'Umum'}`;
+          if (!groupsMap.has(groupKey)) {
+            groupsMap.set(groupKey, {
+              key: groupKey,
+              mapel: ownerSub.nama_mapel,
+              kode: ownerSub.kode_mapel,
+              kelas: ownerSub.kelas || 'Semua Kelas',
+              items: []
+            });
+          }
+          groupsMap.get(groupKey).items.push(q);
+        });
+        const questionGroups = Array.from(groupsMap.values());
+
         const useDefaultAll = initialSelectedQSet.size === 0;
+        const checkedClassNormSet = new Set(checkedClasses.map(c => normalizeClassToken(c)));
+
         wrap.innerHTML = `
-          <div class="border border-slate-200 rounded-xl p-3 bg-white">
-            <div class="flex items-center justify-between mb-2">
-              <p class="text-xs font-bold text-slate-700">Seleksi Butir Soal yang Diujikan (${availableQs.length} soal tersedia):</p>
-              <div class="flex gap-2 text-[11px] font-bold">
+          <div class="border border-slate-200 rounded-xl p-3 bg-white space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p class="text-xs font-extrabold text-slate-800">Seleksi Butir Soal Per Kelas / Per Mapel (${availableQs.length} soal):</p>
+                <p class="text-[11px] text-slate-500">Terpilih: <strong id="modal-q-selected-count" class="text-blue-700">0</strong> butir soal</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+                <select id="modal-q-class-filter" class="px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold">
+                  <option value="">Semua Kelas (${questionGroups.length})</option>
+                  ${questionGroups.map(g => `<option value="${esc(g.key)}">${esc(g.mapel)} — Kelas ${esc(g.kelas)} (${g.items.length})</option>`).join('')}
+                </select>
                 <button type="button" id="modal-q-sel-all" class="text-blue-600 hover:underline">Semua</button>
                 <span class="text-slate-300">|</span>
                 <button type="button" id="modal-q-unsel-all" class="text-slate-500 hover:underline">Kosongkan</button>
               </div>
             </div>
-            <div class="max-h-36 overflow-y-auto space-y-1.5 pr-1">
-              ${availableQs.map(q => {
-                const isChecked = useDefaultAll ? true : initialSelectedQSet.has(q.id);
+
+            <div class="max-h-52 overflow-y-auto space-y-2.5 pr-1">
+              ${questionGroups.map((grp, gIdx) => {
+                const grpClassesNorm = grp.kelas.split(',').map(c => normalizeClassToken(c)).filter(Boolean);
+                const matchesTargetClass = checkedClassNormSet.size > 0 && grpClassesNorm.some(gc => checkedClassNormSet.has(gc));
                 return `
-                  <label class="flex items-center gap-2 text-xs p-1.5 rounded-lg hover:bg-slate-50 cursor-pointer">
-                    <input type="checkbox" class="modal-sub-q-check rounded" value="${q.id}" ${isChecked ? 'checked' : ''} />
-                    <span class="font-bold text-slate-900">No.${q.nomor}</span>
-                    <span class="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-bold">${esc(q.tipe_soal)}</span>
-                    <span class="truncate text-slate-600">${esc(q.pertanyaan)}</span>
-                  </label>
+                  <div class="modal-q-group-box border ${matchesTargetClass ? 'border-blue-300 bg-blue-50/20' : 'border-slate-200 bg-slate-50/40'} rounded-xl overflow-hidden" data-group-key="${esc(grp.key)}">
+                    <div class="px-3 py-2 bg-slate-100/90 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="px-1.5 py-0.5 rounded bg-slate-900 text-white text-[10px] font-extrabold">${esc(grp.kode)}</span>
+                        <span class="text-xs font-extrabold text-slate-900">${esc(grp.mapel)}</span>
+                        <span class="px-2 py-0.5 rounded bg-blue-600 text-white text-[10px] font-extrabold">Kelas: ${esc(grp.kelas)}</span>
+                        ${matchesTargetClass ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">Sesuai Target Kelas</span>` : ''}
+                      </div>
+                      <div class="flex items-center gap-1.5 text-[11px] font-bold">
+                        <button type="button" class="modal-grp-sel-btn text-blue-700 hover:underline" data-grp-idx="${gIdx}">Pilih Kelas Ini</button>
+                        <span class="text-slate-300">|</span>
+                        <button type="button" class="modal-grp-unsel-btn text-slate-500 hover:underline" data-grp-idx="${gIdx}">Batal</button>
+                      </div>
+                    </div>
+                    <div class="p-1.5 space-y-1 bg-white">
+                      ${grp.items.map(q => {
+                        const isChecked = useDefaultAll
+                          ? (checkedClassNormSet.size === 0 || matchesTargetClass)
+                          : initialSelectedQSet.has(q.id);
+                        return `
+                          <label class="flex items-center gap-2 text-xs p-1.5 rounded-lg hover:bg-slate-50 cursor-pointer">
+                            <input type="checkbox" class="modal-sub-q-check modal-grp-item-${gIdx} rounded" value="${q.id}" ${isChecked ? 'checked' : ''} />
+                            <span class="font-bold text-slate-900 shrink-0">No.${q.nomor}</span>
+                            <span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold shrink-0">${esc(q.tipe_soal)}</span>
+                            <span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-bold shrink-0">${esc(grp.mapel)} • ${esc(grp.kelas)}</span>
+                            <span class="truncate text-slate-600">${esc(q.pertanyaan)}</span>
+                          </label>
+                        `;
+                      }).join('')}
+                    </div>
+                  </div>
                 `;
               }).join('')}
             </div>
           </div>
         `;
-        document.getElementById('modal-q-sel-all').onclick = () => document.querySelectorAll('.modal-sub-q-check').forEach(c => c.checked = true);
-        document.getElementById('modal-q-unsel-all').onclick = () => document.querySelectorAll('.modal-sub-q-check').forEach(c => c.checked = false);
+
+        const refreshModalQCount = () => {
+          const el = document.getElementById('modal-q-selected-count');
+          if (el) el.textContent = document.querySelectorAll('.modal-sub-q-check:checked').length;
+        };
+        refreshModalQCount();
+
+        document.querySelectorAll('.modal-sub-q-check').forEach(cb => {
+          cb.onchange = refreshModalQCount;
+        });
+
+        document.getElementById('modal-q-class-filter').onchange = (e) => {
+          const val = e.target.value;
+          document.querySelectorAll('.modal-q-group-box').forEach(box => {
+            box.classList.toggle('hidden', Boolean(val) && box.dataset.groupKey !== val);
+          });
+        };
+
+        document.querySelectorAll('.modal-grp-sel-btn').forEach(btn => {
+          btn.onclick = () => {
+            document.querySelectorAll(`.modal-grp-item-${btn.dataset.grpIdx}`).forEach(c => c.checked = true);
+            refreshModalQCount();
+          };
+        });
+
+        document.querySelectorAll('.modal-grp-unsel-btn').forEach(btn => {
+          btn.onclick = () => {
+            document.querySelectorAll(`.modal-grp-item-${btn.dataset.grpIdx}`).forEach(c => c.checked = false);
+            refreshModalQCount();
+          };
+        });
+
+        document.getElementById('modal-q-sel-all').onclick = () => {
+          document.querySelectorAll('.modal-sub-q-check').forEach(c => c.checked = true);
+          refreshModalQCount();
+        };
+        document.getElementById('modal-q-unsel-all').onclick = () => {
+          document.querySelectorAll('.modal-sub-q-check').forEach(c => c.checked = false);
+          refreshModalQCount();
+        };
       };
 
       const masterPicker = document.getElementById('sub-master-picker');
@@ -2793,6 +3017,9 @@
         };
       }
 
+      document.querySelectorAll('.sub-kelas-check').forEach(cb => {
+        cb.addEventListener('change', updateDynamicQuestionSelector);
+      });
       document.getElementById('sub-kode').addEventListener('input', updateDynamicQuestionSelector);
       document.getElementById('sub-nama').addEventListener('input', updateDynamicQuestionSelector);
       updateDynamicQuestionSelector();
@@ -2871,20 +3098,30 @@
     }
 
     // =========================================================================
-    // 6. BANK SOAL (5 TIPE SOAL + TAMBAH SOAL & IMPORT WORD .DOCX)
+    // 6. BANK SOAL (5 TIPE SOAL + KAPASITAS >1000 SOAL + IMPORT WORD .DOCX)
     // =========================================================================
     function renderQuestionsPage(container) {
       const scopedSubjects = getScopedSubjects();
       const selectedSub = scopedSubjects.find(s => s.id === state.selectedBankSubject) || null;
-      const filteredQuestions = selectedSub
+      const allSubQuestions = selectedSub
         ? state.questions.filter(q => q.subject_id === selectedSub.id).sort((a, b) => a.nomor - b.nomor)
         : [];
+      const searchKeyword = (state.bankQuestionsSearch || '').trim().toLowerCase();
+      const filteredQuestions = searchKeyword
+        ? allSubQuestions.filter(q =>
+            String(q.nomor).includes(searchKeyword) ||
+            (q.pertanyaan || '').toLowerCase().includes(searchKeyword) ||
+            (q.tipe_soal || '').toLowerCase().includes(searchKeyword)
+          )
+        : allSubQuestions;
+      const visibleQuestions = filteredQuestions.slice(0, state.bankQuestionsDisplayLimit || 100);
+      const hasMoreQuestions = filteredQuestions.length > visibleQuestions.length;
 
       container.innerHTML = `
         <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
           <div>
-            <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900">Bank Soal (5 Tipe Soal)</h1>
-            <p class="text-xs sm:text-sm text-slate-500">Tambah soal manual, import soal Word (.docx), atau klik kartu mata pelajaran untuk melihat daftar butir soal</p>
+            <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900">Bank Soal (Kapasitas &gt;1.000+ Soal)</h1>
+            <p class="text-xs sm:text-sm text-slate-500">Mendukung ribuan butir soal per mata pelajaran, pencarian cepat, tambah manual, dan import massal Word (.docx)</p>
           </div>
           <div class="flex flex-wrap gap-2">
             <button id="tpl-docx-btn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50">
@@ -2918,7 +3155,7 @@
               }">
                 <div class="flex items-center justify-between gap-2 mb-1">
                   <span class="text-[11px] font-bold px-2 py-0.5 rounded ${isOpen ? 'bg-white/15 text-white' : 'bg-blue-50 text-blue-700'}">${esc(sub.kode_mapel)}</span>
-                  <span class="text-xs font-extrabold ${isOpen ? 'text-amber-300' : 'text-slate-600'}">${countQ} Soal</span>
+                  <span class="text-xs font-extrabold ${isOpen ? 'text-amber-300' : 'text-slate-600'}">${countQ.toLocaleString('id-ID')} Soal</span>
                 </div>
                 <div class="flex items-center justify-between gap-2">
                   <h3 class="font-extrabold text-sm sm:text-base">${esc(sub.nama_mapel)}</h3>
@@ -2932,25 +3169,26 @@
 
         ${selectedSub ? `
           <div class="glass-card rounded-2xl p-4 sm:p-5">
-            <div class="flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-slate-100">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 mb-4 border-b border-slate-100">
               <div>
                 <h3 class="font-extrabold text-slate-900 text-base">Daftar Soal: ${esc(selectedSub.nama_mapel)} (${esc(selectedSub.kelas)})</h3>
-                <p class="text-xs text-slate-500">Total ${filteredQuestions.length} butir soal tersedia</p>
+                <p class="text-xs text-slate-500">Menampilkan <strong>${visibleQuestions.length.toLocaleString('id-ID')}</strong> dari <strong>${filteredQuestions.length.toLocaleString('id-ID')}</strong> butir soal</p>
               </div>
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <input type="text" id="search-bank-q-input" value="${esc(state.bankQuestionsSearch || '')}" placeholder="Cari nomor / teks soal..." class="px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white w-48 sm:w-56" />
                 <button id="bulk-del-q-btn" class="px-3 py-2 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-bold hover:bg-rose-100">
                   Hapus Terpilih (<span id="selected-q-count">${state.selectedIds.size}</span>)
                 </button>
                 <button id="del-all-q-btn" class="px-3 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700">
-                  Hapus Semua Soal Mapel Ini
+                  Hapus Semua (${allSubQuestions.length.toLocaleString('id-ID')})
                 </button>
               </div>
             </div>
 
             <div class="space-y-3">
-              ${filteredQuestions.length === 0 ? `
-                <p class="py-10 text-center text-slate-400 text-sm">Belum ada butir soal pada mata pelajaran ini. Klik <strong>Tambah Soal</strong> atau <strong>Import Word (.docx)</strong>.</p>
-              ` : filteredQuestions.map(q => `
+              ${visibleQuestions.length === 0 ? `
+                <p class="py-10 text-center text-slate-400 text-sm">Belum ada butir soal yang cocok. Klik <strong>Tambah Soal</strong> atau <strong>Import Word (.docx)</strong>.</p>
+              ` : visibleQuestions.map(q => `
                 <div class="p-4 rounded-xl border border-slate-200 bg-white flex items-start gap-3">
                   <input type="checkbox" class="row-check-q mt-1 rounded" data-id="${q.id}" ${state.selectedIds.has(q.id) ? 'checked' : ''} />
                   <div class="flex-1 min-w-0">
@@ -2970,6 +3208,17 @@
                 </div>
               `).join('')}
             </div>
+
+            ${hasMoreQuestions ? `
+              <div class="mt-5 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-center gap-2">
+                <button id="load-more-bank-q-btn" class="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-blue-700">
+                  Muat 100 Soal Berikutnya (Sisa ${(filteredQuestions.length - visibleQuestions.length).toLocaleString('id-ID')} soal)
+                </button>
+                <button id="load-all-bank-q-btn" class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50">
+                  Tampilkan Semua (${filteredQuestions.length.toLocaleString('id-ID')} Soal)
+                </button>
+              </div>
+            ` : ''}
           </div>
         ` : ''}
       `;
@@ -2997,12 +3246,43 @@
           const nextId = (state.selectedBankSubject === btn.dataset.id) ? '' : btn.dataset.id;
           state.selectedBankSubject = nextId;
           state.selectedSubjectFilter = nextId;
+          state.bankQuestionsDisplayLimit = 100;
+          state.bankQuestionsSearch = '';
           state.selectedIds.clear();
           renderAdminPageContent();
         };
       });
 
       if (selectedSub) {
+        const searchInp = document.getElementById('search-bank-q-input');
+        if (searchInp) {
+          searchInp.oninput = (e) => {
+            state.bankQuestionsSearch = e.target.value;
+            renderAdminPageContent();
+            const newInp = document.getElementById('search-bank-q-input');
+            if (newInp) {
+              newInp.focus();
+              newInp.setSelectionRange(newInp.value.length, newInp.value.length);
+            }
+          };
+        }
+
+        const loadMoreBtn = document.getElementById('load-more-bank-q-btn');
+        if (loadMoreBtn) {
+          loadMoreBtn.onclick = () => {
+            state.bankQuestionsDisplayLimit = (state.bankQuestionsDisplayLimit || 100) + 100;
+            renderAdminPageContent();
+          };
+        }
+
+        const loadAllBtn = document.getElementById('load-all-bank-q-btn');
+        if (loadAllBtn) {
+          loadAllBtn.onclick = () => {
+            state.bankQuestionsDisplayLimit = filteredQuestions.length;
+            renderAdminPageContent();
+          };
+        }
+
         document.querySelectorAll('.edit-q-btn').forEach(b => b.onclick = () => openQuestionModal(state.questions.find(x => x.id === b.dataset.id), selectedSub.id));
         document.querySelectorAll('.del-q-btn').forEach(b => b.onclick = () => deleteQuestionsByIds([b.dataset.id]));
 
@@ -3020,8 +3300,8 @@
         };
 
         document.getElementById('del-all-q-btn').onclick = () => {
-          if (filteredQuestions.length === 0) return;
-          showConfirmModal('Hapus Semua Soal Mapel', `Hapus seluruh ${filteredQuestions.length} soal pada ${selectedSub.nama_mapel}?`, () => deleteQuestionsByIds(filteredQuestions.map(q => q.id)));
+          if (allSubQuestions.length === 0) return;
+          showConfirmModal('Hapus Semua Soal Mapel', `Hapus seluruh ${allSubQuestions.length.toLocaleString('id-ID')} soal pada ${selectedSub.nama_mapel}?`, () => deleteQuestionsByIds(allSubQuestions.map(q => q.id)));
         };
       }
     }
@@ -3426,13 +3706,18 @@
         if (IS_PREVIEW) {
           previewStore.questions = previewStore.questions.filter(q => !ids.includes(q.id));
         } else {
-          const { error } = await supabase.from('questions').delete().in('id', ids);
-          if (error) throw error;
+          // Hapus bertahap per 200 ID agar tetap aman untuk >1000 soal sekaligus
+          const chunkSize = 200;
+          for (let i = 0; i < ids.length; i += chunkSize) {
+            const batchIds = ids.slice(i, i + chunkSize);
+            const { error } = await supabase.from('questions').delete().in('id', batchIds);
+            if (error) throw error;
+          }
         }
         state.selectedIds.clear();
         await loadAllAdminData();
         renderAdminPageContent();
-        showToast(`${ids.length} butir soal dihapus.`, 'success');
+        showToast(`${ids.length.toLocaleString('id-ID')} butir soal dihapus.`, 'success');
       } catch (err) {
         showToast('Gagal menghapus soal: ' + err.message, 'error');
       }
@@ -3583,12 +3868,17 @@
         if (IS_PREVIEW) {
           parsedQuestions.forEach((pq, i) => previewStore.questions.push({ id: 'qw-' + Date.now() + i, ...pq }));
         } else {
-          const { error } = await supabase.from('questions').insert(parsedQuestions);
-          if (error) throw error;
+          // Insert bertahap per 250 butir agar mendukung import >1000 soal dari 1 file Word
+          const chunkSize = 250;
+          for (let i = 0; i < parsedQuestions.length; i += chunkSize) {
+            const batch = parsedQuestions.slice(i, i + chunkSize);
+            const { error } = await supabase.from('questions').insert(batch);
+            if (error) throw error;
+          }
         }
         await loadAllAdminData();
         renderAdminPageContent();
-        showToast(`${parsedQuestions.length} soal berhasil diimport dari Word!`, 'success');
+        showToast(`${parsedQuestions.length.toLocaleString('id-ID')} soal berhasil diimport dari Word!`, 'success');
       } catch (err) {
         showToast('Gagal membaca file Word (.docx): ' + err.message, 'error');
       }
@@ -4333,9 +4623,34 @@
                 const isUpcoming = !isDone && !isLocked && schedStatus.status === 'upcoming';
                 const isEnded = !isDone && !isLocked && schedStatus.status === 'ended';
 
+                let scoreResultBoxHtml = '';
+                if (isDone && existingRes) {
+                  const nilaiAkhir = Number(existingRes.nilai_akhir ?? 0);
+                  const skorObj = Number(existingRes.skor_objektif ?? 0);
+                  const skorUraian = Number(existingRes.skor_uraian ?? 0);
+                  const isLulus = nilaiAkhir >= 75;
+                  scoreResultBoxHtml = `
+                    <div class="mt-3 p-3.5 rounded-2xl ${isLulus ? 'bg-emerald-50/90 border border-emerald-200' : 'bg-amber-50/90 border border-amber-200'} flex items-center justify-between gap-3">
+                      <div>
+                        <span class="text-[10px] font-extrabold uppercase tracking-wider ${isLulus ? 'text-emerald-700' : 'text-amber-700'}">Nilai Hasil Ujian</span>
+                        <div class="flex items-center gap-2 mt-0.5 text-[11px] text-slate-600 font-semibold">
+                          <span>Objektif: <strong>${skorObj}</strong></span>
+                          <span>•</span>
+                          <span>Uraian: <strong>${skorUraian}</strong></span>
+                        </div>
+                      </div>
+                      <div class="text-right">
+                        <span class="inline-block px-3.5 py-1 rounded-xl ${isLulus ? 'bg-emerald-600 text-white' : 'bg-amber-600 text-white'} font-extrabold text-lg sm:text-xl shadow-xs">
+                          ${nilaiAkhir}
+                        </span>
+                      </div>
+                    </div>
+                  `;
+                }
+
                 let actionBtnHtml = '';
                 if (isDone) {
-                  actionBtnHtml = `<button disabled class="w-full py-2.5 rounded-xl bg-emerald-100 text-emerald-700 text-xs font-extrabold">Ujian Telah Selesai</button>`;
+                  actionBtnHtml = `<button disabled class="w-full py-2.5 rounded-xl bg-emerald-100 text-emerald-800 text-xs font-extrabold">Ujian Telah Selesai • Nilai Tercatat</button>`;
                 } else if (isLocked) {
                   actionBtnHtml = `<button disabled class="w-full py-2.5 rounded-xl bg-rose-600 text-white text-xs font-extrabold">Akun Terkunci — Hubungi Pengawas/Admin</button>`;
                 } else if (isUpcoming) {
@@ -4358,6 +4673,7 @@
                       <h4 class="font-extrabold text-slate-900 text-base sm:text-lg">${esc(sub.nama_mapel)}</h4>
                       <p class="text-xs text-slate-500 mt-1">Jadwal: ${esc(sub.tanggal_ujian || '-')} • Pukul ${esc(sub.jam_mulai || '00:00')} - ${esc(sub.jam_selesai || '23:59')}</p>
                       <p class="text-[11px] text-slate-400 mt-0.5">Batas Pelanggaran: Maksimal ${maxViol}x</p>
+                      ${scoreResultBoxHtml}
                     </div>
                     <div class="mt-4 pt-3 border-t border-slate-100">
                       ${actionBtnHtml}
@@ -4595,20 +4911,11 @@
         }
 
         if (rawQs.length === 0) {
-          const { data, error } = await retryAsync(() =>
-            supabase
-              .from('questions')
-              .select('id, subject_id, nomor, tipe_soal, pertanyaan, gambar, opsi_data, kunci_jawaban, bobot')
-              .eq('subject_id', sub.id)
-              .order('nomor', { ascending: true })
-          );
-          if (error) {
-            showToast('Gagal memuat soal: ' + error.message, 'error');
+          rawQs = await retryAsync(() => prefetchQuestionsForSubject(sub.id), 3, 450);
+          if (!rawQs || rawQs.length === 0) {
+            showToast('Soal untuk mata pelajaran ini belum tersedia.', 'warning');
             return;
           }
-          rawQs = data || [];
-          state.questionCacheBySubject[sub.id] = rawQs;
-          try { sessionStorage.setItem(QUESTIONS_CACHE_PREFIX + sub.id, JSON.stringify(rawQs)); } catch (_) {}
         }
       }
 
@@ -4739,6 +5046,8 @@
     let violationCooldown = false;
     let initialViewportWidth = window.innerWidth;
     let initialViewportHeight = window.innerHeight;
+    let lastVolumeKeyTime = 0;
+    let lastPowerOrScreenKeyTime = 0;
 
     function handleViolationDetected(reason) {
       if (!state.activeExam || !state.antiCheatActive || state.isExamLocked || violationCooldown) return;
@@ -4914,10 +5223,30 @@
 
     function onWindowResize() {
       if (!state.antiCheatActive || state.isExamLocked) return;
-      const widthDrop = initialViewportWidth - window.innerWidth > 140;
-      const heightDrop = initialViewportHeight - window.innerHeight > 180;
+      // Abaikan resize wajar akibat munculnya keyboard virtual HP jika masih fokus pada textarea uraian
+      const activeTag = document.activeElement?.tagName?.toLowerCase();
+      if (activeTag === 'textarea' || activeTag === 'input') return;
+
+      const widthDrop = initialViewportWidth - window.innerWidth > 120;
+      const heightDrop = initialViewportHeight - window.innerHeight > 160;
       if (widthDrop || heightDrop) {
-        handleViolationDetected('Mengaktifkan Split-Screen / Mengubah Ukuran Layar');
+        handleViolationDetected('Mengaktifkan Split-Screen / Floating Window / Screenshot Gestur');
+      }
+    }
+
+    function onVisualViewportChange() {
+      if (!state.antiCheatActive || state.isExamLocked || !window.visualViewport) return;
+      const vv = window.visualViewport;
+      // Deteksi overlay asisten AI / panel screenshot mengambang / floating keyboard AI
+      const activeTag = document.activeElement?.tagName?.toLowerCase();
+      if (vv.offsetTop > 40 || vv.offsetLeft > 20) {
+        handleViolationDetected('Terdeteksi Overlay Layar / Asisten AI / Panel Screenshot');
+        return;
+      }
+      if (activeTag !== 'textarea' && activeTag !== 'input') {
+        if (window.innerHeight - vv.height > 150) {
+          handleViolationDetected('Terdeteksi Panel Keyboard AI / Pop-up Sistem di Luar Soal Uraian');
+        }
       }
     }
 
@@ -4925,15 +5254,76 @@
       if (state.antiCheatActive) e.preventDefault();
     }
 
+    function onClipboardOrSelectAction(e) {
+      if (!state.antiCheatActive) return;
+      e.preventDefault();
+      handleViolationDetected('Mencoba Menyalin / Menempel Teks atau Menggunakan Bantuan Keyboard AI');
+    }
+
+    function onBeforeInputExam(e) {
+      if (!state.antiCheatActive) return;
+      const blockedTypes = ['insertFromPaste', 'insertReplacementText', 'insertFromDrop', 'insertFromYank'];
+      if (e.inputType && blockedTypes.includes(e.inputType)) {
+        e.preventDefault();
+        handleViolationDetected('Terdeteksi Input Otomatis / Tempel Teks / Koreksi AI Keyboard');
+      }
+    }
+
     function onKeyDownExam(e) {
       if (!state.antiCheatActive) return;
+      const key = (e.key || '').toLowerCase();
+      const code = (e.code || '').toLowerCase();
+      const now = Date.now();
+
+      // 1. Deteksi tombol PrintScreen & Screenshot Hardware (Power + Volume Down/Up)
       if (
-        (e.ctrlKey && ['c', 'v', 'x', 'u', 's', 'p', 'a'].includes(e.key.toLowerCase())) ||
-        e.key === 'F12' ||
-        (e.ctrlKey && e.shiftKey && ['i', 'j', 'c'].includes(e.key.toLowerCase()))
+        key === 'printscreen' ||
+        code === 'printscreen' ||
+        key === 'snapshot' ||
+        e.keyCode === 44
       ) {
         e.preventDefault();
-        handleViolationDetected('Menekan Pintasan Keyboard Terlarang');
+        handleViolationDetected('Menekan Tombol Screenshot (PrintScreen)');
+        return;
+      }
+
+      if (key === 'volumedown' || key === 'volumeup' || code === 'volumedown' || code === 'volumeup') {
+        lastVolumeKeyTime = now;
+        if (now - lastPowerOrScreenKeyTime < 900) {
+          e.preventDefault();
+          handleViolationDetected('Terdeteksi Kombinasi Tombol Screenshot (Power + Volume)');
+          return;
+        }
+      }
+
+      if (key === 'power' || key === 'sleep' || key === 'wake' || code === 'power') {
+        lastPowerOrScreenKeyTime = now;
+        if (now - lastVolumeKeyTime < 900) {
+          e.preventDefault();
+          handleViolationDetected('Terdeteksi Kombinasi Tombol Screenshot (Power + Volume)');
+          return;
+        }
+      }
+
+      // 2. Deteksi pintasan screenshot OS (Win+Shift+S, Cmd+Shift+3/4/5) & Developer/Copy
+      if (
+        (e.metaKey && e.shiftKey && ['s', '3', '4', '5'].includes(key)) ||
+        (e.ctrlKey && e.shiftKey && ['s', 'i', 'j', 'c'].includes(key)) ||
+        (e.ctrlKey && ['c', 'v', 'x', 'u', 's', 'p', 'a'].includes(key)) ||
+        key === 'f12'
+      ) {
+        e.preventDefault();
+        handleViolationDetected('Menekan Pintasan Screenshot / Keyboard Terlarang');
+      }
+    }
+
+    function onKeyUpExam(e) {
+      if (!state.antiCheatActive) return;
+      const key = (e.key || '').toLowerCase();
+      const code = (e.code || '').toLowerCase();
+      if (key === 'printscreen' || code === 'printscreen' || e.keyCode === 44) {
+        e.preventDefault();
+        handleViolationDetected('Terdeteksi Tangkapan Layar (Screenshot)');
       }
     }
 
@@ -4946,8 +5336,17 @@
       document.addEventListener('fullscreenchange', onFullscreenChange);
       document.addEventListener('webkitfullscreenchange', onFullscreenChange);
       window.addEventListener('resize', onWindowResize);
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', onVisualViewportChange);
+        window.visualViewport.addEventListener('scroll', onVisualViewportChange);
+      }
       document.addEventListener('contextmenu', onContextMenu);
-      document.addEventListener('keydown', onKeyDownExam);
+      document.addEventListener('copy', onClipboardOrSelectAction);
+      document.addEventListener('cut', onClipboardOrSelectAction);
+      document.addEventListener('paste', onClipboardOrSelectAction);
+      document.addEventListener('beforeinput', onBeforeInputExam);
+      document.addEventListener('keydown', onKeyDownExam, true);
+      document.addEventListener('keyup', onKeyUpExam, true);
     }
 
     function disableAntiCheat() {
@@ -4964,8 +5363,17 @@
       document.removeEventListener('fullscreenchange', onFullscreenChange);
       document.removeEventListener('webkitfullscreenchange', onFullscreenChange);
       window.removeEventListener('resize', onWindowResize);
+      if (window.visualViewport) {
+        window.visualViewport.removeEventListener('resize', onVisualViewportChange);
+        window.visualViewport.removeEventListener('scroll', onVisualViewportChange);
+      }
       document.removeEventListener('contextmenu', onContextMenu);
-      document.removeEventListener('keydown', onKeyDownExam);
+      document.removeEventListener('copy', onClipboardOrSelectAction);
+      document.removeEventListener('cut', onClipboardOrSelectAction);
+      document.removeEventListener('paste', onClipboardOrSelectAction);
+      document.removeEventListener('beforeinput', onBeforeInputExam);
+      document.removeEventListener('keydown', onKeyDownExam, true);
+      document.removeEventListener('keyup', onKeyUpExam, true);
     }
 
     // =========================================================================
@@ -5075,7 +5483,10 @@
         answerInputHtml = `
           <div class="mt-4">
             <label class="block text-xs font-bold text-slate-600 mb-1.5">Tuliskan Jawaban Uraian Anda:</label>
-            <textarea id="uraian-answer-box" rows="6" placeholder="Ketik jawaban lengkap di sini..."
+            <textarea id="uraian-answer-box" rows="6"
+              autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+              data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false"
+              placeholder="Ketik jawaban lengkap secara manual di sini (Paste & Asisten AI dinonaktifkan)..."
               class="w-full p-4 rounded-2xl border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-slate-900">${esc(currentAns || '')}</textarea>
           </div>
         `;
