@@ -381,9 +381,10 @@
       let str = String(rawText);
 
       // Lindungi blok LaTeX ($...$, $$...$$, \(...\), \[...\]) agar tidak rusak oleh HTML escape
+      // Gunakan token unik tanpa underscore (_) agar tidak tersentuh regex subscript
       const mathSegments = [];
       str = str.replace(/(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\])/g, (match) => {
-        const token = `@@MATHSEG_${mathSegments.length}@@`;
+        const token = `MATHSEGTOKEN${mathSegments.length}END`;
         mathSegments.push(match);
         return token;
       });
@@ -403,7 +404,7 @@
       });
 
       // Kembalikan blok LaTeX asli
-      escaped = escaped.replace(/@@MATHSEG_(\d+)@@/g, (_, idx) => mathSegments[Number(idx)] || '');
+      escaped = escaped.replace(/MATHSEGTOKEN(\d+)END/g, (_, idx) => mathSegments[Number(idx)] || '');
       return escaped;
     }
 
@@ -3667,30 +3668,30 @@
       ];
 
       const mathShortcuts = [
-        { label: 'Pecahan a/b', insert: '$\\frac{a}{b}$' },
-        { label: 'Akar √x', insert: '$\\sqrt{x}$' },
-        { label: 'Akar Pangkat n', insert: '$\\sqrt[n]{x}$' },
-        { label: 'Pangkat x²', insert: '$x^{2}$' },
-        { label: 'Indeks x₁', insert: '$x_{1}$' },
-        { label: '×', insert: '×' },
-        { label: '÷', insert: '÷' },
-        { label: '±', insert: '±' },
-        { label: '≠', insert: '≠' },
-        { label: '≤', insert: '≤' },
-        { label: '≥', insert: '≥' },
-        { label: '≈', insert: '≈' },
-        { label: 'π', insert: 'π' },
-        { label: 'θ', insert: 'θ' },
-        { label: 'α', insert: 'α' },
-        { label: 'β', insert: 'β' },
-        { label: 'Δ', insert: 'Δ' },
-        { label: '∑', insert: '$\\sum_{i=1}^{n}$' },
-        { label: '∫', insert: '$\\int_{a}^{b}$' },
-        { label: '°', insert: '°' },
-        { label: '∠', insert: '∠' },
-        { label: '⊥', insert: '⊥' },
-        { label: '∥', insert: '∥' },
-        { label: '∞', insert: '∞' }
+        { label: 'Pecahan a/b', preview: '$\\frac{a}{b}$', insert: '$\\frac{a}{b}$' },
+        { label: 'Akar', preview: '$\\sqrt{x}$', insert: '$\\sqrt{x}$' },
+        { label: 'Akar Pangkat n', preview: '$\\sqrt[n]{x}$', insert: '$\\sqrt[n]{x}$' },
+        { label: 'Pangkat', preview: '$x^{2}$', insert: '$x^{2}$' },
+        { label: 'Indeks', preview: '$x_{1}$', insert: '$x_{1}$' },
+        { label: 'Kali', preview: '×', insert: '×' },
+        { label: 'Bagi', preview: '÷', insert: '÷' },
+        { label: 'Plus Minus', preview: '±', insert: '±' },
+        { label: 'Tidak Sama', preview: '≠', insert: '≠' },
+        { label: 'Kurang Sama', preview: '≤', insert: '≤' },
+        { label: 'Lebih Sama', preview: '≥', insert: '≥' },
+        { label: 'Hampir Sama', preview: '≈', insert: '≈' },
+        { label: 'Pi', preview: 'π', insert: 'π' },
+        { label: 'Theta', preview: 'θ', insert: 'θ' },
+        { label: 'Alpha', preview: 'α', insert: 'α' },
+        { label: 'Beta', preview: 'β', insert: 'β' },
+        { label: 'Delta', preview: 'Δ', insert: 'Δ' },
+        { label: 'Sigma', preview: '$\\sum_{i=1}^{n}$', insert: '$\\sum_{i=1}^{n}$' },
+        { label: 'Integral', preview: '$\\int_{a}^{b}$', insert: '$\\int_{a}^{b}$' },
+        { label: 'Derajat', preview: '°', insert: '°' },
+        { label: 'Sudut', preview: '∠', insert: '∠' },
+        { label: 'Tegak Lurus', preview: '⊥', insert: '⊥' },
+        { label: 'Sejajar', preview: '∥', insert: '∥' },
+        { label: 'Tak Hingga', preview: '∞', insert: '∞' }
       ];
 
       openModal(q ? 'Edit Butir Soal & Kunci Jawaban' : 'Buat Butir Soal Baru', `
@@ -3737,12 +3738,12 @@
           <div class="p-3 rounded-xl bg-blue-50/60 border border-blue-200 space-y-2">
             <div class="flex items-center justify-between">
               <span class="text-[11px] font-extrabold text-blue-900">Sisipkan Simbol &amp; Rumus Matematika (Klik ke Kolom Soal / Opsi):</span>
-              <span class="text-[10px] text-blue-700">Gunakan <code>$...$</code> untuk rumus LaTeX</span>
+              <span class="text-[10px] text-blue-700">Gunakan <code>$...$</code> untuk rumus matematika</span>
             </div>
             <div class="flex flex-wrap gap-1.5">
               ${mathShortcuts.map(ms => `
-                <button type="button" data-insert="${esc(ms.insert)}" class="math-insert-chip px-2 py-1 rounded-lg bg-white hover:bg-slate-900 hover:text-white border border-blue-200 text-xs font-bold text-slate-800 transition shadow-2xs">
-                  ${esc(ms.label)}
+                <button type="button" data-insert="${esc(ms.insert)}" title="${esc(ms.label)}" class="math-insert-chip math-content px-2.5 py-1 rounded-lg bg-white hover:bg-slate-900 hover:text-white border border-blue-200 text-xs font-bold text-slate-800 transition shadow-2xs inline-flex items-center gap-1">
+                  <span>${ms.preview}</span>
                 </button>
               `).join('')}
             </div>
@@ -3808,7 +3809,7 @@
           target.value = target.value.slice(0, start) + ins + target.value.slice(end);
           target.focus();
           target.selectionStart = target.selectionEnd = start + ins.length;
-          if (target === qPertanyaanEl) updateLiveMathPreview();
+          updateLiveMathPreview();
         };
       });
 
@@ -5130,17 +5131,19 @@
       const subResults = state.exam_results.filter(r => r.subject_id === subId);
 
       const kopHtml = `
-        <div class="flex items-center justify-between gap-3 border-b-4 border-double border-black pb-3 mb-5 print-avoid-break">
-          <div class="w-16 h-16 flex items-center justify-center shrink-0">
-            ${state.settings.logo_dinas ? `<img src="${state.settings.logo_dinas}" class="max-h-16 max-w-16 object-contain" />` : ''}
-          </div>
-          <div class="text-center flex-1 px-2">
-            <p class="text-[11px] sm:text-xs font-bold uppercase whitespace-pre-line leading-snug">${esc(state.settings.nama_dinas)}</p>
-            <h2 class="text-base sm:text-lg font-extrabold uppercase tracking-wide mt-0.5">${esc(state.settings.nama_sekolah)}</h2>
-            <p class="text-[11px] text-slate-800">${esc(state.settings.alamat_sekolah)}</p>
-          </div>
-          <div class="w-16 h-16 flex items-center justify-center shrink-0">
-            ${state.settings.logo_sekolah ? `<img src="${state.settings.logo_sekolah}" class="max-h-16 max-w-16 object-contain" />` : ''}
+        <div class="border-b-[3px] border-black pb-2.5 mb-5 print-avoid-break">
+          <div class="grid grid-cols-[72px_1fr_72px] items-center gap-3">
+            <div class="w-[72px] h-[72px] flex items-center justify-center">
+              ${state.settings.logo_dinas ? `<img src="${state.settings.logo_dinas}" alt="Logo Dinas" class="max-h-[68px] max-w-[68px] object-contain" />` : ''}
+            </div>
+            <div class="text-center px-1 leading-tight">
+              <p class="text-[11px] sm:text-xs font-bold uppercase tracking-wide whitespace-pre-line leading-[1.35] text-black">${esc(state.settings.nama_dinas)}</p>
+              <h2 class="text-base sm:text-[18px] font-extrabold uppercase tracking-wider mt-0.5 text-black">${esc(state.settings.nama_sekolah)}</h2>
+              <p class="text-[10.5px] sm:text-[11px] text-slate-900 mt-0.5 font-medium">${esc(state.settings.alamat_sekolah)}</p>
+            </div>
+            <div class="w-[72px] h-[72px] flex items-center justify-center">
+              ${state.settings.logo_sekolah ? `<img src="${state.settings.logo_sekolah}" alt="Logo Sekolah" class="max-h-[68px] max-w-[68px] object-contain" />` : ''}
+            </div>
           </div>
         </div>
       `;
@@ -5217,24 +5220,24 @@
           ` : `
             <div class="flex flex-wrap justify-center gap-3">
               ${filteredStudents.map(stu => `
-                <div class="print-card-item ktp-card-size border-[1.5px] border-black rounded-lg bg-white text-black flex flex-col justify-between overflow-hidden" style="width: 85.6mm; height: 53.98mm; padding: 2.5mm 3mm; box-sizing: border-box;">
-                  <div class="flex items-center justify-between gap-1.5 border-b border-black pb-1">
-                    <div class="w-6 h-6 flex items-center justify-center shrink-0">
-                      ${state.settings.logo_dinas ? `<img src="${state.settings.logo_dinas}" class="max-h-6 max-w-6 object-contain" />` : (state.settings.logo_sekolah ? `<img src="${state.settings.logo_sekolah}" class="max-h-6 max-w-6 object-contain" />` : '')}
+                <div class="print-card-item ktp-card-size border-[1.5px] border-black rounded-lg bg-white text-black flex flex-col justify-between overflow-hidden" style="width: 85.6mm; height: 53.98mm; padding: 2.2mm 3mm; box-sizing: border-box;">
+                  <div class="grid grid-cols-[22px_1fr_22px] items-center gap-1 border-b border-black pb-1">
+                    <div class="w-[22px] h-[22px] flex items-center justify-center">
+                      ${state.settings.logo_dinas ? `<img src="${state.settings.logo_dinas}" class="max-h-[22px] max-w-[22px] object-contain" />` : ''}
                     </div>
-                    <div class="text-center flex-1 min-w-0 leading-tight">
-                      <p class="font-extrabold uppercase text-[8px] tracking-tight truncate">${esc(state.settings.nama_sekolah)}</p>
-                      <p class="font-bold uppercase text-[7.5px] text-slate-800">KARTU PESERTA UJIAN CBT</p>
-                      <p class="text-[6.5px] text-slate-600">T.A. ${esc(state.settings.tahun_ajaran)} • Sem. ${esc(state.settings.semester)}</p>
+                    <div class="text-center min-w-0 leading-tight">
+                      <p class="font-extrabold uppercase text-[7.8px] tracking-tight truncate">${esc(state.settings.nama_sekolah)}</p>
+                      <p class="font-bold uppercase text-[7px] text-slate-900">KARTU PESERTA UJIAN CBT</p>
+                      <p class="text-[6px] text-slate-700">T.A. ${esc(state.settings.tahun_ajaran)} • Sem. ${esc(state.settings.semester)}</p>
                     </div>
-                    <div class="w-6 h-6 flex items-center justify-center shrink-0">
-                      ${state.settings.logo_sekolah ? `<img src="${state.settings.logo_sekolah}" class="max-h-6 max-w-6 object-contain" />` : ''}
+                    <div class="w-[22px] h-[22px] flex items-center justify-center">
+                      ${state.settings.logo_sekolah ? `<img src="${state.settings.logo_sekolah}" class="max-h-[22px] max-w-[22px] object-contain" />` : ''}
                     </div>
                   </div>
 
                   <div class="my-auto py-0.5">
-                    <table class="w-full text-[8.5px] leading-[1.35]">
-                      <tr><td class="w-[21mm] font-semibold">Nama</td><td>: <strong class="uppercase">${esc(stu.nama)}</strong></td></tr>
+                    <table class="w-full text-[8px] leading-[1.3]">
+                      <tr><td class="w-[20mm] font-semibold">Nama</td><td>: <strong class="uppercase">${esc(stu.nama)}</strong></td></tr>
                       <tr><td class="font-semibold">NISN</td><td>: <span class="font-mono">${esc(stu.nisn)}</span></td></tr>
                       <tr><td class="font-semibold">Kelas / Ruang</td><td>: <strong>${esc(stu.kelas)}</strong> / ${esc(stu.ruang || '-')}</td></tr>
                       <tr><td class="font-semibold">Username</td><td>: <strong class="font-mono bg-slate-100 px-1 rounded">${esc(stu.username)}</strong></td></tr>
@@ -5242,12 +5245,13 @@
                     </table>
                   </div>
 
-                  <div class="flex items-end justify-between border-t border-dashed border-slate-400 pt-1 text-[6.5px] leading-tight">
-                    <span class="italic text-slate-600 max-w-[44mm]">*Harap dibawa saat ujian berlangsung.</span>
-                    <div class="text-right">
-                      <p class="font-semibold">Kepala Sekolah,</p>
-                      <p class="font-bold underline mt-2.5">${esc(state.settings.kepala_sekolah)}</p>
-                    </div>
+                  <div class="border-t border-black pt-0.5 text-[6px] leading-[1.2] text-slate-900">
+                    <p class="font-extrabold uppercase text-[6.2px] mb-0.5">Tata Tertib Peserta:</p>
+                    <ol class="list-decimal pl-3 space-y-0">
+                      <li>Hadir di ruang ujian 15 menit sebelum ujian dimulai &amp; wajib membawa kartu ini.</li>
+                      <li>Dilarang membuka tab/aplikasi lain atau keluar dari layar penuh selama ujian.</li>
+                      <li>Jaga kerahasiaan akun serta kerjakan ujian secara jujur dan mandiri.</li>
+                    </ol>
                   </div>
                 </div>
               `).join('')}
