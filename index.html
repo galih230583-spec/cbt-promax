@@ -30,21 +30,26 @@
       position: fixed;
       inset: 0;
       z-index: 999999;
-      background: radial-gradient(circle at 12% 10%, #eff6ff 0%, #ffffff 45%, #f1f5f9 100%);
+      background:
+        radial-gradient(circle at 8% 8%, rgba(191, 219, 254, 0.55) 0%, transparent 42%),
+        radial-gradient(circle at 92% 12%, rgba(221, 214, 254, 0.5) 0%, transparent 42%),
+        radial-gradient(circle at 85% 90%, rgba(167, 243, 208, 0.45) 0%, transparent 45%),
+        radial-gradient(circle at 12% 88%, rgba(254, 240, 138, 0.35) 0%, transparent 40%),
+        linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
       overflow-y: auto;
       overflow-x: hidden;
     }
     .glass-card {
-      background: rgba(255, 255, 255, 0.85);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      border: 1px solid rgba(226, 232, 240, 0.9);
-      box-shadow: 0 10px 30px -10px rgba(15, 23, 42, 0.06);
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(226, 232, 240, 0.92);
+      box-shadow: 0 10px 28px -10px rgba(30, 58, 138, 0.08);
     }
     .glass-sidebar {
-      background: rgba(255, 255, 255, 0.96);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(248, 250, 252, 0.98) 100%);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
       border-right: 1px solid rgba(226, 232, 240, 0.95);
     }
     .app-sidebar {
@@ -1041,50 +1046,67 @@
       const root = document.getElementById('app-view');
       const logoSekolah = state.settings.logo_sekolah;
       root.innerHTML = `
-        <div class="min-h-screen flex flex-col justify-center items-center p-4">
+        <div class="min-h-screen flex flex-col justify-center items-center p-4 relative overflow-hidden">
+          <div class="pointer-events-none absolute -top-24 -left-24 w-72 h-72 rounded-full bg-blue-300/25 blur-3xl"></div>
+          <div class="pointer-events-none absolute top-1/3 -right-24 w-72 h-72 rounded-full bg-violet-300/25 blur-3xl"></div>
+          <div class="pointer-events-none absolute -bottom-24 left-1/4 w-72 h-72 rounded-full bg-emerald-300/25 blur-3xl"></div>
+
           ${IS_PREVIEW ? `
-            <div class="mb-4 px-4 py-1.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-xs font-bold">
+            <div class="mb-4 px-4 py-1.5 rounded-full bg-gradient-to-r from-amber-100 to-orange-100 border border-amber-300 text-amber-900 text-xs font-bold shadow-xs">
               Mode Preview Aktif
             </div>
           ` : ''}
-          <div class="glass-card w-full max-w-md rounded-3xl p-6 sm:p-8">
-            <div class="text-center mb-6">
-              ${logoSekolah ? `
-                <img src="${logoSekolah}" alt="Logo Sekolah" class="w-20 h-20 mx-auto mb-3 object-contain rounded-2xl bg-white p-1.5 border border-slate-200 shadow-sm" />
-              ` : `
-                <div class="w-16 h-16 mx-auto mb-3 rounded-2xl bg-slate-900 text-white flex items-center justify-center font-extrabold text-2xl shadow-lg">
-                  C
+          <div class="glass-card w-full max-w-md rounded-3xl overflow-hidden border border-white/80 shadow-xl shadow-indigo-950/5 relative z-10">
+            <div class="h-1.5 w-full bg-gradient-to-r from-blue-600 via-indigo-500 to-emerald-500"></div>
+            <div class="p-6 sm:p-8">
+              <div class="text-center mb-6">
+                ${logoSekolah ? `
+                  <img src="${logoSekolah}" alt="Logo Sekolah" class="w-20 h-20 mx-auto mb-3 object-contain rounded-2xl bg-gradient-to-br from-blue-50 to-indigo-50 p-1.5 border border-indigo-100 shadow-sm" />
+                ` : `
+                  <div class="w-16 h-16 mx-auto mb-3 rounded-2xl bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-600 text-white flex items-center justify-center font-extrabold text-2xl shadow-lg shadow-indigo-600/25">
+                    C
+                  </div>
+                `}
+                <div class="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-indigo-50 border border-indigo-100 text-indigo-700 text-[11px] font-bold mb-1.5">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                  <span>Computer Based Test</span>
                 </div>
-              `}
-              <h1 class="text-2xl font-extrabold text-slate-900 tracking-tight">CBT Promax</h1>
-              <p class="text-xs sm:text-sm font-semibold text-slate-500 mt-1">${esc(state.settings.nama_sekolah || 'SMP Negeri 6 Muara Kaman')}</p>
+                <h1 class="text-2xl font-extrabold bg-gradient-to-r from-slate-900 via-blue-900 to-indigo-900 bg-clip-text text-transparent tracking-tight">CBT Promax</h1>
+                <p class="text-xs sm:text-sm font-semibold text-slate-600 mt-1">${esc(state.settings.nama_sekolah || 'SMP Negeri 6 Muara Kaman')}</p>
+              </div>
+
+              <form id="login-form" class="space-y-4">
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1.5">Username / NISN / NIP</label>
+                  <div class="relative group">
+                    <i data-lucide="user" class="w-4 h-4 text-indigo-500 absolute left-3.5 top-3"></i>
+                    <input type="text" id="login-username" required autocomplete="username" placeholder="Masukkan Username / NISN / NIP"
+                      class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-white/95 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-400 transition" />
+                  </div>
+                </div>
+
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1.5">Password</label>
+                  <div class="relative group">
+                    <i data-lucide="lock" class="w-4 h-4 text-emerald-600 absolute left-3.5 top-3"></i>
+                    <input type="password" id="login-password" required autocomplete="current-password" placeholder="Masukkan Password"
+                      class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-white/95 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-400 transition" />
+                  </div>
+                </div>
+
+                <button type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:from-blue-700 hover:via-indigo-700 hover:to-violet-700 text-white font-bold text-sm transition shadow-lg shadow-indigo-600/25">
+                  Masuk ke CBT Promax
+                </button>
+              </form>
+
+              <div class="mt-5 pt-4 border-t border-slate-100 flex items-center justify-center gap-2 text-[11px] font-semibold text-slate-500">
+                <span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700">Admin</span>
+                <span class="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700">Guru</span>
+                <span class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">Peserta Didik</span>
+              </div>
             </div>
-
-            <form id="login-form" class="space-y-4">
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1.5">Username / NISN / NIP</label>
-                <div class="relative">
-                  <i data-lucide="user" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></i>
-                  <input type="text" id="login-username" required autocomplete="username" placeholder="Masukkan Username / NISN / NIP"
-                    class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-white/90 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900" />
-                </div>
-              </div>
-
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1.5">Password</label>
-                <div class="relative">
-                  <i data-lucide="lock" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></i>
-                  <input type="password" id="login-password" required autocomplete="current-password" placeholder="Masukkan Password"
-                    class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-white/90 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900" />
-                </div>
-              </div>
-
-              <button type="submit" class="w-full py-3 rounded-xl bg-slate-900 hover:bg-blue-700 text-white font-bold text-sm transition shadow-lg shadow-slate-900/15">
-                Masuk ke CBT Promax
-              </button>
-            </form>
           </div>
-          <p class="text-[11px] text-slate-400 mt-5 text-center">&copy; ${new Date().getFullYear()} ${esc(state.settings.nama_sekolah)} — Sistem Ujian Berbasis Komputer</p>
+          <p class="text-[11px] text-slate-500 mt-5 text-center relative z-10">&copy; ${new Date().getFullYear()} ${esc(state.settings.nama_sekolah)} — Sistem Ujian Berbasis Komputer</p>
         </div>
       `;
 
@@ -1103,16 +1125,16 @@
     // ADMIN & GURU SHELL
     // =========================================================================
     const allPanelMenus = [
-      { id: 'dashboard', label: 'Dashboard', icon: 'layout-dashboard', roles: ['admin', 'teacher'] },
-      { id: 'monitoring', label: 'Monitoring Ujian', icon: 'activity', roles: ['admin', 'teacher'] },
-      { id: 'students', label: 'Data Siswa', icon: 'users', roles: ['admin'] },
-      { id: 'teachers', label: 'Data Guru', icon: 'graduation-cap', roles: ['admin'] },
-      { id: 'master_subjects', label: 'Mata Pelajaran', icon: 'book-open', roles: ['admin'] },
-      { id: 'subjects', label: 'Jadwal Ujian', icon: 'calendar-clock', roles: ['admin', 'teacher'] },
-      { id: 'questions', label: 'Bank Soal', icon: 'file-question', roles: ['admin', 'teacher'] },
-      { id: 'results', label: 'Nilai & Koreksi', icon: 'award', roles: ['admin', 'teacher'] },
-      { id: 'print', label: 'Cetak Dokumen A4', icon: 'printer', roles: ['admin', 'teacher'] },
-      { id: 'settings', label: 'Pengaturan', icon: 'settings', roles: ['admin'] }
+      { id: 'dashboard', label: 'Dashboard', icon: 'layout-dashboard', accent: 'from-blue-600 to-indigo-600', iconBg: 'bg-blue-50 text-blue-600', roles: ['admin', 'teacher'] },
+      { id: 'monitoring', label: 'Monitoring Ujian', icon: 'activity', accent: 'from-emerald-600 to-teal-600', iconBg: 'bg-emerald-50 text-emerald-600', roles: ['admin', 'teacher'] },
+      { id: 'students', label: 'Data Siswa', icon: 'users', accent: 'from-sky-600 to-blue-600', iconBg: 'bg-sky-50 text-sky-600', roles: ['admin'] },
+      { id: 'teachers', label: 'Data Guru', icon: 'graduation-cap', accent: 'from-indigo-600 to-violet-600', iconBg: 'bg-indigo-50 text-indigo-600', roles: ['admin'] },
+      { id: 'master_subjects', label: 'Mata Pelajaran', icon: 'book-open', accent: 'from-purple-600 to-fuchsia-600', iconBg: 'bg-purple-50 text-purple-600', roles: ['admin'] },
+      { id: 'subjects', label: 'Jadwal Ujian', icon: 'calendar-clock', accent: 'from-amber-500 to-orange-600', iconBg: 'bg-amber-50 text-amber-600', roles: ['admin', 'teacher'] },
+      { id: 'questions', label: 'Bank Soal', icon: 'file-question', accent: 'from-violet-600 to-indigo-600', iconBg: 'bg-violet-50 text-violet-600', roles: ['admin', 'teacher'] },
+      { id: 'results', label: 'Nilai & Koreksi', icon: 'award', accent: 'from-teal-600 to-emerald-600', iconBg: 'bg-teal-50 text-teal-600', roles: ['admin', 'teacher'] },
+      { id: 'print', label: 'Cetak Dokumen A4', icon: 'printer', accent: 'from-rose-600 to-pink-600', iconBg: 'bg-rose-50 text-rose-600', roles: ['admin', 'teacher'] },
+      { id: 'settings', label: 'Pengaturan', icon: 'settings', accent: 'from-slate-700 to-indigo-800', iconBg: 'bg-slate-100 text-slate-700', roles: ['admin'] }
     ];
 
     function renderAdminShell() {
@@ -1126,7 +1148,7 @@
 
       root.innerHTML = `
         ${IS_PREVIEW ? `
-          <div class="bg-amber-400 text-slate-950 text-xs font-bold py-1.5 px-4 text-center no-print">
+          <div class="bg-gradient-to-r from-amber-400 via-yellow-400 to-orange-400 text-slate-950 text-xs font-bold py-1.5 px-4 text-center no-print">
             MODE PREVIEW AKTIF — Data tersimpan di memori browser sementara.
           </div>
         ` : ''}
@@ -1135,16 +1157,16 @@
 
         <aside id="app-sidebar" class="app-sidebar glass-sidebar flex flex-col justify-between p-4 shadow-2xl ${state.sidebarOpen ? 'open' : ''} no-print">
           <div>
-            <div class="flex items-center justify-between gap-2 px-2 py-3 mb-4 border-b border-slate-100">
+            <div class="flex items-center justify-between gap-2 px-2 py-3 mb-4 border-b border-indigo-100/80">
               <div class="flex items-center gap-2.5 min-w-0">
                 ${state.settings.logo_sekolah ? `
-                  <img src="${state.settings.logo_sekolah}" class="w-9 h-9 rounded-xl object-contain bg-white border border-slate-200 p-1 shrink-0" />
+                  <img src="${state.settings.logo_sekolah}" class="w-9 h-9 rounded-xl object-contain bg-gradient-to-br from-blue-50 to-indigo-50 border border-indigo-100 p-1 shrink-0" />
                 ` : `
-                  <div class="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center font-extrabold text-base shrink-0">C</div>
+                  <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center font-extrabold text-base shrink-0 shadow-xs">C</div>
                 `}
                 <div class="min-w-0">
                   <h2 class="font-extrabold text-slate-900 text-sm truncate">CBT Promax</h2>
-                  <p class="text-[11px] text-slate-500 truncate">${esc(userDisplayName)}</p>
+                  <p class="text-[11px] font-semibold text-indigo-600 truncate">${esc(userDisplayName)}</p>
                 </div>
               </div>
               <button id="close-sidebar-btn" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
@@ -1158,10 +1180,12 @@
                 return `
                   <button data-menu="${m.id}" class="nav-item-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition ${
                     active
-                      ? 'bg-slate-900 text-white shadow-md shadow-slate-900/10'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                      ? `bg-gradient-to-r ${m.accent} text-white shadow-md shadow-indigo-900/10`
+                      : 'text-slate-600 hover:bg-indigo-50/60 hover:text-slate-900'
                   }">
-                    <i data-lucide="${m.icon}" class="w-4 h-4 shrink-0"></i>
+                    <span class="w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${active ? 'bg-white/20 text-white' : m.iconBg}">
+                      <i data-lucide="${m.icon}" class="w-3.5 h-3.5"></i>
+                    </span>
                     <span class="truncate">${m.label}</span>
                   </button>
                 `;
@@ -1170,28 +1194,31 @@
           </div>
 
           <div class="pt-4 border-t border-slate-100">
-            <button id="sidebar-logout-btn" class="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 text-xs font-bold transition">
+            <button id="sidebar-logout-btn" class="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-rose-50 to-pink-50 text-rose-600 border border-rose-200/70 hover:from-rose-100 hover:to-pink-100 text-xs font-bold transition">
               <i data-lucide="log-out" class="w-4 h-4"></i>
               <span>Keluar Aplikasi</span>
             </button>
           </div>
         </aside>
 
-        <header class="sticky top-0 z-30 bg-white/85 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 py-3 flex items-center justify-between gap-3 no-print">
+        <header class="sticky top-0 z-30 bg-white/85 backdrop-blur-md border-b border-indigo-100/80 px-4 sm:px-6 py-3 flex items-center justify-between gap-3 no-print">
           <div class="flex items-center gap-3 min-w-0">
-            <button id="open-sidebar-btn" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900 text-white hover:bg-blue-700 text-xs sm:text-sm font-bold shadow-sm transition shrink-0">
+            <button id="open-sidebar-btn" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white hover:from-blue-700 hover:to-indigo-700 text-xs sm:text-sm font-bold shadow-sm shadow-indigo-600/20 transition shrink-0">
               <i data-lucide="menu" class="w-4 h-4"></i>
               <span>Menu</span>
             </button>
             <div class="min-w-0">
-              <p class="text-[11px] font-semibold text-slate-400 truncate">${esc(state.settings.nama_sekolah)}</p>
+              <p class="text-[11px] font-semibold text-indigo-500 truncate">${esc(state.settings.nama_sekolah)}</p>
               <h2 class="text-sm sm:text-base font-extrabold text-slate-900 truncate">${esc(currentMenuObj.label)}</h2>
             </div>
           </div>
 
           <div class="flex items-center gap-2">
-            <span class="hidden md:inline-block text-xs font-bold text-slate-600 mr-1">${esc(userDisplayName)}</span>
-            <button id="top-logout-btn" class="px-3 py-2 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 text-xs font-bold flex items-center gap-1.5">
+            <span class="hidden md:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-100 text-xs font-bold text-indigo-800 mr-1">
+              <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+              ${esc(userDisplayName)}
+            </span>
+            <button id="top-logout-btn" class="px-3 py-2 rounded-xl bg-rose-50 text-rose-600 border border-rose-200/70 hover:bg-rose-100 text-xs font-bold flex items-center gap-1.5">
               <i data-lucide="log-out" class="w-4 h-4"></i>
               <span class="hidden sm:inline">Keluar</span>
             </button>
@@ -1268,26 +1295,36 @@
       const teacherAssignments = state.role === 'teacher' ? getTeacherAssignments(state.user) : [];
 
       container.innerHTML = `
-        <div class="mb-6">
-          <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900">Dashboard CBT Promax</h1>
-          <p class="text-xs sm:text-sm text-slate-500">Ringkasan data akademik, KKM per guru/mata pelajaran, dan kesiapan ujian ${esc(state.settings.nama_sekolah)}</p>
+        <div class="mb-6 p-5 rounded-3xl bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 text-white shadow-lg shadow-indigo-900/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <span class="inline-block px-2.5 py-0.5 rounded-full bg-white/15 text-blue-100 text-[11px] font-bold mb-1.5">
+              Tahun Ajaran ${esc(state.settings.tahun_ajaran)} • Semester ${esc(state.settings.semester)}
+            </span>
+            <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight">Dashboard CBT Promax</h1>
+            <p class="text-xs sm:text-sm text-blue-100 mt-0.5">Ringkasan data akademik, KKM per guru/mata pelajaran, dan kesiapan ujian ${esc(state.settings.nama_sekolah)}</p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <span class="px-3.5 py-2 rounded-2xl bg-white/15 backdrop-blur-xs border border-white/20 text-xs font-extrabold">
+              ${activeSubs.length} Ujian Aktif
+            </span>
+          </div>
         </div>
 
         ${state.role === 'teacher' && teacherAssignments.length > 0 ? `
-          <div class="glass-card rounded-2xl p-4 sm:p-5 mb-6 border-l-4 border-l-blue-600">
+          <div class="glass-card rounded-2xl p-4 sm:p-5 mb-6 border-l-4 border-l-indigo-600 bg-gradient-to-r from-indigo-50/40 to-white">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
               <div>
-                <h3 class="text-xs font-extrabold uppercase tracking-wide text-slate-600">Penugasan Mengajar &amp; Custom KKM Anda</h3>
-                <p class="text-[11px] text-slate-400">Setiap guru dapat menetapkan standar KKM berbeda pada tiap mata pelajaran yang diampu</p>
+                <h3 class="text-xs font-extrabold uppercase tracking-wide text-indigo-800">Penugasan Mengajar &amp; Custom KKM Anda</h3>
+                <p class="text-[11px] text-slate-500">Setiap guru dapat menetapkan standar KKM berbeda pada tiap mata pelajaran yang diampu</p>
               </div>
-              <button id="teacher-edit-kkm-btn" class="self-start sm:self-auto px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs flex items-center gap-1.5">
+              <button id="teacher-edit-kkm-btn" class="self-start sm:self-auto px-3.5 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold shadow-xs flex items-center gap-1.5">
                 <i data-lucide="sliders" class="w-3.5 h-3.5"></i>
                 <span>Atur Custom KKM Saya</span>
               </button>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
               ${teacherAssignments.map(a => `
-                <div class="p-3 rounded-xl bg-white border border-slate-200 flex flex-col justify-between">
+                <div class="p-3 rounded-xl bg-white border border-indigo-100 flex flex-col justify-between shadow-2xs">
                   <div class="flex items-center justify-between gap-2">
                     <span class="font-extrabold text-slate-900 text-xs sm:text-sm">${esc(a.mapel)}</span>
                     <span class="px-2.5 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-extrabold text-xs">KKM: ${a.kkm}</span>
@@ -1302,47 +1339,47 @@
         ` : ''}
 
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
-          <div class="glass-card rounded-2xl p-4 sm:p-5">
+          <div class="glass-card rounded-2xl p-4 sm:p-5 border-t-4 border-t-blue-500 bg-gradient-to-br from-blue-50/70 via-white to-white">
             <div class="flex items-center justify-between mb-2">
-              <span class="text-xs font-bold text-slate-500">Total Peserta</span>
-              <div class="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center"><i data-lucide="users" class="w-4 h-4"></i></div>
+              <span class="text-xs font-bold text-blue-800">Total Peserta</span>
+              <div class="w-9 h-9 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center"><i data-lucide="users" class="w-4 h-4"></i></div>
             </div>
             <p class="text-2xl sm:text-3xl font-extrabold text-slate-900">${state.students.length}</p>
-            <p class="text-[11px] text-slate-400 mt-1">Siswa terdaftar</p>
+            <p class="text-[11px] font-semibold text-blue-600/80 mt-1">Siswa terdaftar</p>
           </div>
 
-          <div class="glass-card rounded-2xl p-4 sm:p-5">
+          <div class="glass-card rounded-2xl p-4 sm:p-5 border-t-4 border-t-indigo-500 bg-gradient-to-br from-indigo-50/70 via-white to-white">
             <div class="flex items-center justify-between mb-2">
-              <span class="text-xs font-bold text-slate-500">Guru Pengampu</span>
-              <div class="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center"><i data-lucide="graduation-cap" class="w-4 h-4"></i></div>
+              <span class="text-xs font-bold text-indigo-800">Guru Pengampu</span>
+              <div class="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center"><i data-lucide="graduation-cap" class="w-4 h-4"></i></div>
             </div>
             <p class="text-2xl sm:text-3xl font-extrabold text-slate-900">${state.teachers.length}</p>
-            <p class="text-[11px] text-slate-400 mt-1">Akun guru aktif</p>
+            <p class="text-[11px] font-semibold text-indigo-600/80 mt-1">Akun guru aktif</p>
           </div>
 
-          <div class="glass-card rounded-2xl p-4 sm:p-5">
+          <div class="glass-card rounded-2xl p-4 sm:p-5 border-t-4 border-t-emerald-500 bg-gradient-to-br from-emerald-50/70 via-white to-white">
             <div class="flex items-center justify-between mb-2">
-              <span class="text-xs font-bold text-slate-500">Jadwal Aktif</span>
-              <div class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center"><i data-lucide="calendar-check" class="w-4 h-4"></i></div>
+              <span class="text-xs font-bold text-emerald-800">Jadwal Aktif</span>
+              <div class="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center"><i data-lucide="calendar-check" class="w-4 h-4"></i></div>
             </div>
             <p class="text-2xl sm:text-3xl font-extrabold text-slate-900">${activeSubs.length}</p>
-            <p class="text-[11px] text-slate-400 mt-1">Dari ${scopedSubs.length} jadwal</p>
+            <p class="text-[11px] font-semibold text-emerald-600/80 mt-1">Dari ${scopedSubs.length} jadwal</p>
           </div>
 
-          <div class="glass-card rounded-2xl p-4 sm:p-5">
+          <div class="glass-card rounded-2xl p-4 sm:p-5 border-t-4 border-t-amber-500 bg-gradient-to-br from-amber-50/70 via-white to-white">
             <div class="flex items-center justify-between mb-2">
-              <span class="text-xs font-bold text-slate-500">Total Bank Soal</span>
-              <div class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center"><i data-lucide="file-question" class="w-4 h-4"></i></div>
+              <span class="text-xs font-bold text-amber-800">Total Bank Soal</span>
+              <div class="w-9 h-9 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center"><i data-lucide="file-question" class="w-4 h-4"></i></div>
             </div>
             <p class="text-2xl sm:text-3xl font-extrabold text-slate-900">${scopedQuestionsCount.toLocaleString('id-ID')}</p>
-            <p class="text-[11px] text-slate-400 mt-1">Mendukung Equation &amp; Simbol</p>
+            <p class="text-[11px] font-semibold text-amber-700/80 mt-1">Mendukung Equation &amp; Simbol</p>
           </div>
         </div>
 
         <div class="glass-card rounded-2xl p-5">
           <div class="flex items-center justify-between mb-4">
             <h3 class="font-bold text-slate-900 text-sm sm:text-base">Jadwal Ujian Aktif Hari Ini</h3>
-            <button id="go-monitoring-btn" class="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-blue-700">
+            <button id="go-monitoring-btn" class="px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white text-xs font-bold hover:from-emerald-700 hover:to-teal-700 shadow-xs">
               Buka Monitoring Live &rarr;
             </button>
           </div>
@@ -1350,19 +1387,25 @@
             <p class="text-xs text-slate-400 py-6 text-center">Belum ada jadwal ujian yang diaktifkan.</p>
           ` : `
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              ${activeSubs.map(sub => {
+              ${activeSubs.map((sub, idx) => {
                 const effKkm = getEffectiveKKM(sub);
+                const cardAccents = [
+                  'border-l-blue-500 bg-gradient-to-br from-blue-50/40 to-white',
+                  'border-l-indigo-500 bg-gradient-to-br from-indigo-50/40 to-white',
+                  'border-l-emerald-500 bg-gradient-to-br from-emerald-50/40 to-white',
+                  'border-l-amber-500 bg-gradient-to-br from-amber-50/40 to-white'
+                ];
                 return `
-                  <div class="p-4 rounded-xl border border-slate-200 bg-white">
+                  <div class="p-4 rounded-xl border border-slate-200 border-l-4 ${cardAccents[idx % cardAccents.length]}">
                     <div class="flex items-center justify-between gap-2 mb-1">
-                      <span class="text-[11px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700">${esc(sub.kode_mapel)}</span>
+                      <span class="text-[11px] font-bold px-2 py-0.5 rounded bg-blue-100/80 text-blue-800">${esc(sub.kode_mapel)}</span>
                       <div class="flex items-center gap-1.5">
-                        <span class="text-[10px] font-extrabold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">KKM: ${effKkm}</span>
-                        <span class="text-[11px] font-mono font-bold text-slate-600">Token: ${esc(sub.token)}</span>
+                        <span class="text-[10px] font-extrabold px-2 py-0.5 rounded bg-emerald-100/80 text-emerald-800">KKM: ${effKkm}</span>
+                        <span class="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-amber-100/80 text-amber-900">Token: ${esc(sub.token)}</span>
                       </div>
                     </div>
-                    <h4 class="font-extrabold text-slate-900 text-sm">${esc(sub.nama_mapel)}</h4>
-                    <p class="text-xs text-slate-500 mt-0.5">Kelas: ${esc(sub.kelas)} • ${sub.durasi_menit} Menit</p>
+                    <h4 class="font-extrabold text-slate-900 text-sm mt-1">${esc(sub.nama_mapel)}</h4>
+                    <p class="text-xs text-slate-600 mt-0.5">Kelas: ${esc(sub.kelas)} • ${sub.durasi_menit} Menit</p>
                     <p class="text-[11px] text-slate-400 mt-1">${esc(sub.tanggal_ujian || '-')} (${esc(sub.jam_mulai || '')} - ${esc(sub.jam_selesai || '')})</p>
                   </div>
                 `;
@@ -5713,24 +5756,24 @@
       const mySchedules = state.subjects.filter(isScheduleVisibleForStudent);
 
       root.innerHTML = `
-        <header class="sticky top-0 z-30 bg-white/85 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3">
+        <header class="sticky top-0 z-30 bg-white/85 backdrop-blur-md border-b border-indigo-100/80 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3">
           <div class="flex items-center gap-3 min-w-0">
             ${state.settings.logo_sekolah ? `
-              <img src="${state.settings.logo_sekolah}" class="w-10 h-10 rounded-xl object-contain bg-white border border-slate-200 p-1 shrink-0" />
+              <img src="${state.settings.logo_sekolah}" class="w-10 h-10 rounded-xl object-contain bg-gradient-to-br from-blue-50 to-indigo-50 border border-indigo-100 p-1 shrink-0" />
             ` : `
-              <div class="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center font-extrabold text-lg shrink-0">C</div>
+              <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center font-extrabold text-lg shrink-0 shadow-xs">C</div>
             `}
             <div class="min-w-0">
               <h2 class="font-extrabold text-slate-900 text-sm sm:text-base truncate">${esc(stu.nama)}</h2>
-              <p class="text-xs text-slate-500 truncate">NISN: ${esc(stu.nisn)} • Kelas ${esc(stu.kelas)} • ${esc(stu.ruang || 'Ruang 01')}</p>
+              <p class="text-xs text-indigo-600 font-semibold truncate">NISN: ${esc(stu.nisn)} • Kelas ${esc(stu.kelas)} • ${esc(stu.ruang || 'Ruang 01')}</p>
             </div>
           </div>
           <div class="flex items-center gap-2 shrink-0">
-            <button id="stu-refresh-sched-btn" class="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 text-xs font-bold flex items-center gap-1.5" title="Perbarui Jadwal Ujian">
+            <button id="stu-refresh-sched-btn" class="px-3 py-2 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-100 hover:bg-indigo-100 text-xs font-bold flex items-center gap-1.5" title="Perbarui Jadwal Ujian">
               <i data-lucide="refresh-cw" class="w-4 h-4"></i>
               <span class="hidden sm:inline">Refresh</span>
             </button>
-            <button id="stu-logout-btn" class="px-3.5 py-2 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 text-xs font-bold flex items-center gap-1.5">
+            <button id="stu-logout-btn" class="px-3.5 py-2 rounded-xl bg-rose-50 text-rose-600 border border-rose-200/70 hover:bg-rose-100 text-xs font-bold flex items-center gap-1.5">
               <i data-lucide="log-out" class="w-4 h-4"></i>
               <span>Keluar</span>
             </button>
@@ -5738,20 +5781,23 @@
         </header>
 
         <main class="max-w-5xl mx-auto p-4 sm:p-6 lg:p-8">
-          <div class="mb-6">
-            <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900">Daftar Jadwal Ujian Saya</h1>
-            <p class="text-xs sm:text-sm text-slate-500">Pilih mata pelajaran aktif dan masukkan Token Ujian dari pengawas untuk memulai</p>
+          <div class="mb-6 p-5 rounded-3xl bg-gradient-to-r from-blue-600 via-indigo-600 to-teal-600 text-white shadow-lg shadow-indigo-900/10">
+            <span class="inline-block px-2.5 py-0.5 rounded-full bg-white/15 text-blue-100 text-[11px] font-bold mb-1">
+              Portal Peserta Ujian • ${esc(state.settings.nama_sekolah)}
+            </span>
+            <h1 class="text-xl sm:text-2xl font-extrabold">Daftar Jadwal Ujian Saya</h1>
+            <p class="text-xs sm:text-sm text-blue-100 mt-0.5">Pilih mata pelajaran aktif dan masukkan Token Ujian dari pengawas untuk memulai</p>
           </div>
 
           ${mySchedules.length === 0 ? `
             <div class="glass-card rounded-3xl p-10 text-center">
-              <i data-lucide="calendar-x" class="w-12 h-12 text-slate-300 mx-auto mb-3"></i>
+              <i data-lucide="calendar-x" class="w-12 h-12 text-indigo-300 mx-auto mb-3"></i>
               <h3 class="font-bold text-slate-800 text-base">Belum Ada Jadwal Ujian Aktif</h3>
               <p class="text-xs text-slate-500 mt-1">Silakan tunggu pengawas mengaktifkan jadwal ujian untuk kelas <strong>${esc(stu.kelas)}</strong>.</p>
             </div>
           ` : `
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              ${mySchedules.map(sub => {
+              ${mySchedules.map((sub, idx) => {
                 const res = state.exam_results.find(r => r.subject_id === sub.id);
                 const maxViol = Number(sub.batas_pelanggaran || state.settings.max_pelanggaran || 3);
                 const isLocked = res && (res.status === 'terkunci' || (res.status !== 'selesai' && Number(res.pelanggaran || 0) >= maxViol));
@@ -5759,65 +5805,74 @@
                 const schedStatus = getScheduleTimeStatus(sub);
                 const kkm = getEffectiveKKM(sub);
                 const tuntas = isDone && Number(res.nilai_akhir) >= kkm;
+                const topBars = [
+                  'from-blue-500 to-indigo-500',
+                  'from-emerald-500 to-teal-500',
+                  'from-violet-500 to-purple-500',
+                  'from-amber-500 to-orange-500'
+                ];
 
                 return `
-                  <div class="glass-card rounded-2xl p-5 flex flex-col justify-between">
-                    <div>
-                      <div class="flex items-center justify-between gap-2 mb-2">
-                        <span class="text-xs font-bold px-2.5 py-0.5 rounded-lg bg-blue-50 text-blue-700">${esc(sub.kode_mapel)}</span>
-                        <div class="flex items-center gap-1.5">
-                          <span class="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600">KKM: ${kkm}</span>
-                          ${isDone ? `
-                            <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Selesai</span>
-                          ` : isLocked ? `
-                            <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-rose-600 text-white animate-pulse">Terkunci (${res.pelanggaran}/${maxViol}x)</span>
-                          ` : schedStatus.status === 'open' ? `
-                            <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700">Siap Dikerjakan</span>
-                          ` : schedStatus.status === 'upcoming' ? `
-                            <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800">${esc(schedStatus.label)}</span>
-                          ` : `
-                            <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-700">${esc(schedStatus.label)}</span>
-                          `}
+                  <div class="glass-card rounded-2xl overflow-hidden flex flex-col justify-between">
+                    <div class="h-1.5 w-full bg-gradient-to-r ${topBars[idx % topBars.length]}"></div>
+                    <div class="p-5 flex-1 flex flex-col justify-between">
+                      <div>
+                        <div class="flex items-center justify-between gap-2 mb-2">
+                          <span class="text-xs font-bold px-2.5 py-0.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-100">${esc(sub.kode_mapel)}</span>
+                          <div class="flex items-center gap-1.5">
+                            <span class="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-blue-50 text-blue-700">KKM: ${kkm}</span>
+                            ${isDone ? `
+                              <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Selesai</span>
+                            ` : isLocked ? `
+                              <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-rose-600 text-white animate-pulse">Terkunci (${res.pelanggaran}/${maxViol}x)</span>
+                            ` : schedStatus.status === 'open' ? `
+                              <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Siap Dikerjakan</span>
+                            ` : schedStatus.status === 'upcoming' ? `
+                              <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800">${esc(schedStatus.label)}</span>
+                            ` : `
+                              <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-700">${esc(schedStatus.label)}</span>
+                            `}
+                          </div>
                         </div>
+                        <h3 class="font-extrabold text-slate-900 text-lg">${esc(sub.nama_mapel)}</h3>
+                        <p class="text-xs text-slate-600 mt-1">Tanggal: ${esc(sub.tanggal_ujian || '-')} • Pukul ${esc(sub.jam_mulai || '00:00')} - ${esc(sub.jam_selesai || '23:59')}</p>
+                        <p class="text-xs text-slate-500 mt-0.5">Durasi Pengerjaan: <strong>${sub.durasi_menit} Menit</strong></p>
                       </div>
-                      <h3 class="font-extrabold text-slate-900 text-lg">${esc(sub.nama_mapel)}</h3>
-                      <p class="text-xs text-slate-500 mt-1">Tanggal: ${esc(sub.tanggal_ujian || '-')} • Pukul ${esc(sub.jam_mulai || '00:00')} - ${esc(sub.jam_selesai || '23:59')}</p>
-                      <p class="text-xs text-slate-500 mt-0.5">Durasi Pengerjaan: <strong>${sub.durasi_menit} Menit</strong></p>
-                    </div>
 
-                    <div class="mt-5 pt-4 border-t border-slate-100">
-                      ${isDone ? `
-                        <div class="flex items-center justify-between">
-                          <div>
-                            <span class="text-[11px] text-slate-400 block">Nilai Akhir Anda</span>
-                            <span class="text-2xl font-extrabold text-slate-900">${res.nilai_akhir}</span>
+                      <div class="mt-5 pt-4 border-t border-slate-100">
+                        ${isDone ? `
+                          <div class="flex items-center justify-between">
+                            <div>
+                              <span class="text-[11px] text-slate-400 block">Nilai Akhir Anda</span>
+                              <span class="text-2xl font-extrabold text-slate-900">${res.nilai_akhir}</span>
+                            </div>
+                            <span class="px-3 py-1.5 rounded-xl text-xs font-bold ${tuntas ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'}">
+                              ${tuntas ? 'Lulus KKM' : 'Belum Tuntas'}
+                            </span>
                           </div>
-                          <span class="px-3 py-1.5 rounded-xl text-xs font-bold ${tuntas ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}">
-                            ${tuntas ? 'Lulus KKM' : 'Belum Tuntas'}
-                          </span>
-                        </div>
-                      ` : isLocked ? `
-                        <div class="space-y-2">
-                          <div class="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-[11px] text-rose-700 font-semibold">
-                            Akses ujian terkunci karena melebihi batas pelanggaran. Minta Admin/Pengawas untuk membuka kunci Anda.
+                        ` : isLocked ? `
+                          <div class="space-y-2">
+                            <div class="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-[11px] text-rose-700 font-semibold">
+                              Akses ujian terkunci karena melebihi batas pelanggaran. Minta Admin/Pengawas untuk membuka kunci Anda.
+                            </div>
+                            <button data-sub-id="${sub.id}" class="start-exam-prompt-btn w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold transition shadow-md">
+                              Cek Status Kunci &amp; Lanjutkan
+                            </button>
                           </div>
-                          <button data-sub-id="${sub.id}" class="start-exam-prompt-btn w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold transition shadow-md">
-                            Cek Status Kunci &amp; Lanjutkan
+                        ` : schedStatus.status === 'upcoming' ? `
+                          <button disabled class="w-full py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold cursor-not-allowed">
+                            Ujian Dibuka Pukul ${esc(sub.jam_mulai)}
                           </button>
-                        </div>
-                      ` : schedStatus.status === 'upcoming' ? `
-                        <button disabled class="w-full py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold cursor-not-allowed">
-                          Ujian Dibuka Pukul ${esc(sub.jam_mulai)}
-                        </button>
-                      ` : schedStatus.status === 'ended' ? `
-                        <button disabled class="w-full py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-500 text-xs font-bold cursor-not-allowed">
-                          Waktu Jadwal Ujian Telah Berakhir
-                        </button>
-                      ` : `
-                        <button data-sub-id="${sub.id}" class="start-exam-prompt-btn w-full py-2.5 rounded-xl bg-slate-900 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold transition shadow-md">
-                          Mulai Kerjakan Ujian &rarr;
-                        </button>
-                      `}
+                        ` : schedStatus.status === 'ended' ? `
+                          <button disabled class="w-full py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-500 text-xs font-bold cursor-not-allowed">
+                            Waktu Jadwal Ujian Telah Berakhir
+                          </button>
+                        ` : `
+                          <button data-sub-id="${sub.id}" class="start-exam-prompt-btn w-full py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs sm:text-sm font-bold transition shadow-md shadow-indigo-600/20">
+                            Mulai Kerjakan Ujian &rarr;
+                          </button>
+                        `}
+                      </div>
                     </div>
                   </div>
                 `;
